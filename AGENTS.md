@@ -17,5 +17,5 @@ This repository distributes portable coding-agent skills under `skills/`.
   earlier model trials.
 - Keep installation and reader claims tied to current official documentation.
   Do not claim quality or token gains solely from shorter instruction files.
-- Keep the root README in French and skill instructions in English. Preserve
-  command syntax. Never introduce em dashes in editable prose.
+- Keep all READMEs and skill instructions in English. Preserve command syntax.
+  Never introduce em dashes in editable prose.

@@ -1,64 +1,64 @@
 # AGENTS Maintainer
 
-Rendre les `AGENTS.md` et `CLAUDE.md` d'un dépôt exacts, courts et utiles, en
-les confrontant au fonctionnement réel du projet. Le skill fonctionne avec
-n'importe quelle stack (PHP, JavaScript, Python, etc.) et ne demande aucune
-dépendance : il lit les fichiers du projet et, pour une mise à jour, modifie
-uniquement les fichiers d'instructions demandés.
+Keep a repository's `AGENTS.md` and `CLAUDE.md` accurate, concise and useful
+by checking them against how the project actually works. The skill works with
+any stack (PHP, JavaScript, Python, etc.) and requires no additional
+dependencies: it reads the project files and, in update mode, edits only the
+requested instruction files.
 
-Conçu pour Codex (GPT-6 Astra) et Claude Code (Claude Opus 5.5), avec un seul
-`SKILL.md` pour les deux.
+Designed for Codex (GPT-6 Astra) and Claude Code (Claude Opus 5.5), with one
+`SKILL.md` for both.
 
-## Ce qu'il fait
+## What it does
 
-- **Audit** (par défaut) : lecture seule. Il signale les erreurs, les points
-  non vérifiés et les questions à trancher, avec un diff proposé si utile.
-- **Mise à jour** : il corrige et simplifie les fichiers demandés, sans toucher
-  au reste du dépôt.
+- **Audit** (default): read-only. Reports errors, unverified points and
+  questions that need a decision, with a proposed diff when useful.
+- **Update**: corrects and simplifies the requested files without changing
+  the rest of the repository.
 
-Il retire les répétitions, les conseils génériques et les rituels inutiles. Il
-garde les règles métier, les validations obligatoires et les limites
-d'autorisation. Il utilise les outils déclarés par le projet (pnpm, Bun, npm,
-Yarn, Composer, Make, etc.) sans imposer les siens. Il ne lance pas les
-commandes du projet. Git est facultatif.
+It removes repetition, generic advice and unnecessary rituals. It preserves
+business rules, required validations and authorization limits. It uses the
+tools declared by the project (pnpm, Bun, npm, Yarn, Composer, Make, etc.)
+without imposing its own preferences. It does not run project commands.
+Git is optional.
 
-## Utilisation
+## Usage
 
-Dans Codex, l'invocation est explicite :
+In Codex, invoke the skill explicitly:
 
 ```text
-$agents-maintainer Audite les fichiers d'instructions de ce dépôt.
+$agents-maintainer Audit this repository's instruction files.
 ```
 
 ```text
-$agents-maintainer Simplifie ./AGENTS.md en gardant les règles métier.
+$agents-maintainer Simplify ./AGENTS.md while preserving business rules.
 ```
 
-Dans Claude Code :
+In Claude Code:
 
 ```text
-/agents-maintainer Audite les fichiers d'instructions de ce dépôt.
+/agents-maintainer Audit this repository's instruction files.
 ```
 
 ```text
-/agents-maintainer Simplifie ./AGENTS.md et ./CLAUDE.md en gardant les règles métier.
+/agents-maintainer Simplify ./AGENTS.md and ./CLAUDE.md while preserving business rules.
 ```
 
-Claude Code peut aussi choisir le skill seul quand la demande correspond à sa
-description. Un nom de fichier sans chemin désigne le fichier du dossier visé,
-jamais tous les fichiers du même nom.
+Claude Code can also select the skill automatically when the request matches
+its description. A filename without a path refers to the file in the target
+directory, never every file with that name.
 
-## Limites
+## Limitations
 
-L'audit est statique : il ne prouve pas qu'une commande fonctionne. Un fichier
-plus court n'est pas en soi une preuve de meilleurs résultats.
+The audit is static: it does not prove that a command works. A shorter file
+is not, by itself, evidence of better results.
 
-La lecture seule concerne les actions de l'agent. Codex et Claude Code peuvent
-exécuter Git au démarrage, avant le skill, et déclencher des filtres configurés.
-Une simple copie du dépôt ne garantit pas l'absence d'effets. Si cette garantie
-est requise, une isolation de l'exécution et des permissions doit être établie
-avant de lancer le client.
+Read-only behavior applies to the agent's actions. Codex and Claude Code may
+run Git at startup, before the skill runs, and trigger configured filters.
+Copying the repository alone does not guarantee the absence of side effects.
+If that guarantee is required, execution and permission isolation must be
+established before starting the client.
 
-## Licence
+## License
 
 [MIT](LICENSE).
