@@ -1,45 +1,14 @@
-# Examples
+# Worked examples
 
-Optional shapes. Adapt them to the project; never apply a template blindly.
+These projects are fictional. Use the actual project's evidence for each
+decision. In audit mode, present proposed changes without editing files.
 
-## Root file
+## Fix a command and keep an unexplained check
 
-```markdown
-# AGENTS.md
+The root `package.json` declares `pnpm@9.0.0` and defines `test`. It has no
+`test:unit` script. The CI job for unit tests runs `pnpm test` at the root.
 
-## Commands
-- `<install command>`
-- `<test command>` (run from `<directory>`)
-
-## Rules
-- <business, security or authorization rule>
-- <generated files that must not be edited by hand>
-
-## When you change X
-- <also update Y>
-
-## Where to look
-- `<path>`: <what it explains and when to read it>
-```
-
-## Nested file
-
-```markdown
-# AGENTS.md
-
-Rules for `<folder>`, in addition to the root file.
-
-- `<command specific to this folder>`
-- <rule that only applies here>
-```
-
-## Before and after
-
-Fictional facts: `package.json` declares `"packageManager": "pnpm@9.0.0"` and
-defines a `test` script but no `test:unit` script. The app calls a payment
-provider.
-
-Before:
+Before
 
 ```markdown
 Run `npm run test:unit` before finishing. Always double-check everything.
@@ -49,19 +18,45 @@ Never call the payment provider without explicit permission.
 Changes to the public API require updating the client SDK.
 ```
 
-After an authorized update:
+After an authorized edit
 
 ```markdown
-Run `pnpm test` before finishing.
+Run `pnpm test` from the repository root before finishing.
 Run the integration suite twice before a release.
 Never call the payment provider without explicit permission.
 Changes to the public API require updating the client SDK.
 ```
 
-`test:unit` does not exist and the project declares pnpm, so the command is
-fixed with the project's own tool. The generic ritual and the history are
-removed. Nothing shows that the double integration run is obsolete, so it stays
-and the report asks why it exists. The permission rule and the coupling are
-kept. The same reasoning applies to npm, Yarn, Bun, Composer, Make or any other
-tool: use what the project declares. In audit mode, propose the change without
-editing the file.
+CI establishes which command covers the intended tests. Remove the generic
+reminder and obsolete history. Keep the permission boundary, the API coupling
+and both integration runs. Ask why the second run is needed in the report.
+
+## Add guidance where it arrives in time
+
+In a different repository the root test script skips `packages/parser/`.
+The parser CI job sets `working-directory: packages/parser` and runs
+`npm test`. Its generated code points to `grammar/source.txt`.
+
+A root instruction can cover a session that starts above the module.
+
+```markdown
+For parser changes, edit `packages/parser/grammar/source.txt` before
+regenerating the parser. Run `npm test` in `packages/parser/`. The root
+suite skips this package.
+```
+
+If the only copy lived in `packages/parser/AGENTS.md`, a Codex session
+starting at the root could miss it. Keep detailed regeneration steps in a
+linked guide if the agent knows when to open it. Check the same path for
+each supported client before removing a duplicate.
+
+## Check a skill without executing it
+
+A report skill selects a date range and writes a CSV. A neighboring skill
+sends an existing report. The first skill's script requires `--from` and
+`--to` and only supports `--format csv`. Its example uses `--date`.
+
+In the editable source, correct the example against the argument parser.
+Make the description specific to producing a CSV. Keep sending out of scope.
+Walk through both "prepare last week's report" and "send this CSV" to check
+selection. If the file is a managed copy, propose the same diff upstream.

@@ -7,14 +7,14 @@ self-contained skill, its instructions and supporting resources.
 
 | Skill | Purpose | Target tools |
 | --- | --- | --- |
-| [agents-maintainer](skills/agents-maintainer/README.md) | Audit and simplify AGENTS.md and CLAUDE.md based on the actual project. | Codex, Claude Code |
+| [agents-maintainer](skills/agents-maintainer/README.md) | Find and fix gaps, errors and repetition in AGENTS.md, CLAUDE.md, scoped rules and skills. | Codex, Claude Code |
 
 Each skill's README describes its requirements, examples and limitations.
 
 ## Installation
 
 From a local copy of this repository, copy the complete `skills/<skill>/`
-folder into one location per tool:
+folder into one location per tool.
 
 | Tool | For your account | For a project |
 | --- | --- | --- |
@@ -27,8 +27,8 @@ For example, copy `skills/agents-maintainer/` to
 Keep all resources in the folder. If the destination already exists, compare
 the versions before updating it.
 
-Sources checked on October 20, 2026: [Codex skills](https://learn.chatgpt.com/docs/build-skills)
-and [Claude Code skills](https://code.claude.com/docs/en/skills).
+See the installation locations in the [Codex skills](https://learn.chatgpt.com/docs/build-skills)
+and [Claude Code skills](https://code.claude.com/docs/en/skills) guides.
 
 ## License
 

@@ -1,63 +1,72 @@
 # AGENTS Maintainer
 
-Keep a repository's `AGENTS.md` and `CLAUDE.md` accurate, concise and useful
-by checking them against how the project actually works. The skill works with
-any stack (PHP, JavaScript, Python, etc.) and requires no additional
-dependencies: it reads the project files and, in update mode, edits only the
-requested instruction files.
-
-Designed for Codex (GPT-6 Astra) and Claude Code (Claude Opus 5.5), with one
-`SKILL.md` for both.
-
-## What it does
-
-- **Audit** (default): read-only. Reports errors, unverified points and
-  questions that need a decision, with a proposed diff when useful.
-- **Update**: corrects and simplifies the requested files without changing
-  the rest of the repository.
-
-It removes repetition, generic advice and unnecessary rituals. It preserves
-business rules, required validations and authorization limits. It uses the
-tools declared by the project (pnpm, Bun, npm, Yarn, Composer, Make, etc.)
-without imposing its own preferences. It does not run project commands.
-Git is optional.
+Check what an agent will actually read before it starts a task. Find missing,
+incorrect or redundant guidance in `AGENTS.md`, `CLAUDE.md`, scoped rules and
+existing skills. A useful edit might add the only command that tests a module,
+or leave a repeated check intact because its purpose is unclear.
 
 ## Usage
 
-In Codex, invoke the skill explicitly:
+Copy the complete folder to a [Codex](https://learn.chatgpt.com/docs/build-skills)
+or [Claude Code](https://code.claude.com/docs/en/skills) skill directory.
+Keep the scripts and references beside `SKILL.md`.
+
+Use `$agents-maintainer` explicitly in Codex. The included
+[invocation policy](agents/openai.yaml) disables automatic selection there.
 
 ```text
-$agents-maintainer Audit this repository's instruction files.
+$agents-maintainer Audit this repository's instructions. What might an agent miss if it starts at the root?
 ```
 
 ```text
-$agents-maintainer Simplify ./AGENTS.md while preserving business rules.
+$agents-maintainer Simplify ./AGENTS.md and add any missing validation steps supported by CI.
 ```
 
-In Claude Code:
+In Claude Code, use `/agents-maintainer` or describe a matching task.
 
 ```text
-/agents-maintainer Audit this repository's instruction files.
+/agents-maintainer Review .claude/rules/ and explain when each rule takes effect.
 ```
 
 ```text
-/agents-maintainer Simplify ./AGENTS.md and ./CLAUDE.md while preserving business rules.
+/agents-maintainer Update the instructions in skills/example/SKILL.md. Preserve its inputs and output format.
 ```
 
-Claude Code can also select the skill automatically when the request matches
-its description. A filename without a path refers to the file in the target
-directory, never every file with that name.
+## What to expect
 
-## Limitations
+- **Audit** is the default. It leaves files unchanged and reports findings
+  with file and line evidence, open questions and a proposed diff when useful.
+- **Update** edits only the requested guidance. A bare filename refers to the
+  target directory. Personal overrides and nested repositories need explicit
+  targeting. For generated content or installed third-party skills, expect a
+  proposed change at the source.
+- Both modes check commands against their definitions without running project
+  workflows. They preserve permissions, business rules and required checks.
+  See [examples](references/examples.md) and [loading rules](references/loading.md).
 
-The audit is static: it does not prove that a command works. A shorter file
-is not, by itself, evidence of better results.
+## Optional inventory
 
-Read-only behavior applies to the agent's actions. Codex and Claude Code may
-run Git at startup, before the skill runs, and trigger configured filters.
-Copying the repository alone does not guarantee the absence of side effects.
-If that guarantee is required, execution and permission isolation must be
-established before starting the client.
+The skill can work by reading files directly. For a large Git repository,
+the bundled helper uses Git and Python 3 with the standard library. Run this
+from the skill folder, replacing the placeholder with the project path.
+
+```sh
+python3 -IS scripts/inventory.py "<project-root>"
+```
+
+Each row gives a byte count or `link` and a quoted relative path. The list
+can include private filenames. Keep it local. It omits untracked ignored files
+and does not establish which instructions a client loaded.
+
+## Limits
+
+Static review cannot prove that a command works or that a model performs
+better. A shorter file alone establishes neither. The skill distinguishes
+walkthroughs from tests in isolated environments.
+
+Read-only mode governs the agent's actions. Git can run configured programs,
+and a client may invoke Git before the skill starts. When strict isolation
+is required, establish it before launching the client.
 
 ## License
 
