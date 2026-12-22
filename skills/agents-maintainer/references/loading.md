@@ -14,6 +14,11 @@ not ignore. Numbers are working-tree byte counts. `link` marks a symlink.
 The helper does not read candidate contents or descend through linked
 directories. Check link targets separately within scope.
 
+With `--status`, the helper asks Git for short status and branch information
+instead. Both modes clear inherited Git directory, worktree, common directory,
+index, object directory and pathspec overrides. Other Git configuration,
+including filters, still applies.
+
 Inspect relevant ignored overrides, custom names, parent files and imports
 separately. Repeat for each in-scope, already checked-out submodule or nested
 repository. Exclude unrelated dependencies, examples and archives. An entry
@@ -72,18 +77,48 @@ instructions** mode.
   `.claude/rules/` only load rules without `paths`. Keep local guidance if
   the replacement might not load.
 
+## Antigravity
+
+Follow the [discovery guide](https://antigravity.google/docs/customization-discovery/).
+Check the workspace folder and each parent up to the repository root.
+Starting at the root and reading `api/index.ts` does not load `api/AGENTS.md`.
+
+- At each level, look for `AGENTS.md` and `GEMINI.md` directly and under
+  `.agents/`. Check [modular rules](https://antigravity.google/docs/rules/)
+  in `.agents/rules/*.md` and legacy `.agent/rules/*.md`. Antigravity skips
+  modular rules without a valid `trigger` (`always_on`, `model_decision`,
+  `glob` or `manual`). In a rule, `@[label](path)` includes the file contents
+  while `@path` only references the file.
+- Check direct entries in `.agents/rules/` and `.agents/skills/`. Inspect
+  `rules.json`, `skills.json` and `agents.json` under `.agents/` for additional
+  paths, including nested files the inventory lists but the client may skip.
+  Check the active profile and any personal folder set in `.gemini/config.json`.
+- If a rule is incomplete, check its size after includes. Each rule is
+  truncated at 24,000 bytes. When global and `always_on` rules exceed their
+  shared 20,000-token budget, the largest become on-demand references.
+
 ## Skill discovery
 
 Trace what is visible for selection, what loads on invocation and what the
 agent must open separately. Check the name, description, links and nearby
-skills with overlapping triggers.
+skills with overlapping triggers. Invoking a skill does not grant permission
+to perform the actions it describes.
 
 - [Codex](https://learn.chatgpt.com/docs/build-skills) looks for project
   skills in `.agents/skills/` from the working directory up to the repository
-  root. Check `agents/openai.yaml`. With `allow_implicit_invocation: false`
-  the user can still invoke the skill explicitly.
+  root. Under `policy` in `agents/openai.yaml`, `allow_implicit_invocation: false`
+  disables automatic selection while keeping explicit invocation available.
 - [Claude Code](https://code.claude.com/docs/en/skills) uses `.claude/skills/`.
   Nested skills can become available as work moves into a subdirectory.
-  Check `disable-model-invocation` and `user-invocable` in the frontmatter.
+  In the frontmatter, `disable-model-invocation: true` blocks automatic use.
+  Check `user-invocable` separately for manual access.
+- [Antigravity](https://antigravity.google/docs/skills/) can still select a
+  skill automatically when `disable-slash-command: true` blocks manual use.
+  The CLI prioritizes `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/`.
+  Among global locations, `~/.gemini/config/skills/` takes precedence over
+  `~/.agents/skills/`. Check the active profile's `config/skills.json` for
+  additional locations. If a skill appears without its description, check
+  the separate 20,000-token budget shared by user skill names, paths and
+  descriptions, custom agents, workflows and MCP tools.
 
 For other clients, verify their own selection and loading rules.

@@ -1,6 +1,6 @@
 ---
 name: agents-maintainer
-description: Audit, simplify or complete project instructions and existing skills (AGENTS.md, CLAUDE.md, scoped rules, SKILL.md). Use to find missing, stale or redundant guidance. Excludes ordinary coding, skill creation and installation.
+description: Audit, simplify or complete project instructions and existing skills (AGENTS.md, CLAUDE.md, GEMINI.md, scoped rules, SKILL.md). Use to find missing, stale or redundant guidance. Excludes ordinary coding, skill creation and installation.
 license: MIT
 ---
 
@@ -17,9 +17,9 @@ unchanged or grow.
   and finish authorized work without asking for the same approval again.
 - Start at the requested target or the current project. A bare filename means
   that file in the target directory. "The instruction files" covers the
-  project's AGENTS and CLAUDE files. Edit rules or skills only when requested.
-  Create a file only if covered by the request. Renaming, deleting, committing
-  and pushing each require an explicit request.
+  project's AGENTS and CLAUDE files. Edit `GEMINI.md`, scoped rules or skills
+  only when requested. Create a file only if covered by the request.
+  Renaming, deleting, committing and pushing each require an explicit request.
 - Resolve links and check applicable instructions at the real destination.
   Leave links intact and edit a target only if its real path is in scope.
   Keep personal and global files, local overrides (`CLAUDE.local.md`,
@@ -35,24 +35,28 @@ unchanged or grow.
 
 ## Trace a real task
 
-Find applicable guidance from the root and the working directory. When Git
-is safe to use, check the target repository with
-`git --no-optional-locks -c core.fsmonitor=false status --short --branch`.
-This avoids refreshing the index on disk. Even this command can run configured
-filters. If their effects are unknown or outside scope, inspect files directly
-and skip Git, including the inventory. For large Git projects, optionally
-[list candidates](scripts/inventory.py) with
-`python3 -IS "<skill-dir>/scripts/inventory.py" "<project-root>"`.
-Resolve `<skill-dir>` from this SKILL.md.
+Find applicable guidance from the root and the working directory. Even
+`git status` can run configured filters. If their effects are unknown or
+outside scope, skip Git and inspect files directly. Otherwise check the
+target repository with the [helper](scripts/inventory.py) when available.
+
+```sh
+python3 -IS "<skill-dir>/scripts/inventory.py" --status "<project-root>"
+```
+
+Resolve `<skill-dir>` from this SKILL.md. The helper ignores inherited
+repository paths and pathspec flags and avoids refreshing the index on disk.
+For large projects, omit `--status` to list candidate files.
 
 Before calling a rule missing, moving it or removing a duplicate, compare
 [what each client loads](references/loading.md) from the root and from the
 affected module. Check whether the rule arrives **before** the relevant action.
 
-Trace a typical change through validation using code, manifests, lockfiles,
-task definitions, tests and CI. Check paths directly. Follow wrappers to
-confirm the actual tool, working directory, prerequisites, effects and test
-coverage. A Make target and a package script can share a name and differ.
+Trace a real task from its expected outcome to evidence of success (a test,
+measurement or reference image). Check code, manifests, lockfiles, scripts,
+tests and CI. Verify paths directly. Follow wrappers to confirm the tool,
+working directory, prerequisites, effects and test coverage. A Make target
+and a package script can share a name and differ.
 
 Use static inspection in both modes. Never run the workflow being evaluated,
 even as a dry run. Do not install dependencies, start services or publish
@@ -63,13 +67,19 @@ procedures within the permissions granted.
 
 - **Fill gaps.** Add only verified facts an agent would discover too late,
   such as the CI command for a module skipped by root tests or the schema
-  behind a generated client. Use the project's tools. Flag unresolved choices.
-- **Simplify.** Correct disproved facts. Remove generic rituals, finished
-  history and repetition with identical scope. Preserve business, security
-  and data rules, permission boundaries, exceptions, required sequences,
-  coupled changes and validations. Keep unexplained checks, even repeated
-  ones, and ask about them in the report. When rules conflict or code violates
-  a policy, preserve the policy and flag uncertain intent.
+  behind a generated client. If a check with existing tools or a nearby
+  comment would prevent the mistake, suggest it without implementing it.
+  Keep the instruction until the check is enforced. Flag unresolved choices.
+- **Simplify.** Correct disproved facts. Remove generic rituals, obsolete
+  history, facts obvious from the code before acting and repetition with
+  identical scope. Preserve business, security and data rules, permission
+  boundaries, exceptions, required sequences, coupled changes and validations.
+  Keep unexplained checks, even repeated ones, and ask about them in the
+  report. When rules conflict or code violates a policy, preserve the policy
+  and flag uncertain intent.
+- **Define when to stop.** If instructions trigger needless reruns of passing
+  tests, clarify when deeper checks matter, such as a risky migration or an
+  intermittent failure. Avoid arbitrary caps and preserve required checks.
 - **Place.** Keep shared rules at the root. Move details closer to their use
   only if still read in time. Link occasional guidance with a reason to open
   it. See [worked examples](references/examples.md) for tricky edits.
@@ -77,9 +87,9 @@ procedures within the permissions granted.
   name, invocation policy, inputs and deliverables. Check resource paths,
   script arguments and output against their definitions.
 
-State a verifiable outcome and leave method choices open where possible. If
-behavior varies by model, [test one hypothesis](references/evaluation.md)
-before introducing model-specific rules.
+Leave method choices open where possible. Prefer guidance shared across
+clients. Consult [model checks](references/evaluation.md) only for an
+observed issue or model change, before proposing an exception.
 
 ## Verify and report
 
