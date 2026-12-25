@@ -1,0 +1,4 @@
+interface:
+  display_name: "Custom Memory"
+  short_description: "Resume projects and track pending decisions across agents"
+  default_prompt: "Use $custom-memory to tell me where I left off on this project, what still needs approval and what I can do next. Stay read-only."

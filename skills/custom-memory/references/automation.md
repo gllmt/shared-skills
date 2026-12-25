@@ -1,0 +1,104 @@
+# Optional session collection
+
+Manual handoffs work without this feature. Use the collector only for
+sessions you are allowed to process. It reads local JSONL files, selects
+new user and assistant messages and can send them to a summarizer of your
+choice. The result is a draft in a dated journal. Only a separate, reviewed
+save changes a project card or reusable topic.
+
+## Choose the input
+
+Use a distinct profile name per project, client and machine. These examples
+run from the installed skill folder after `memory.py init`. Replace the
+example paths and names with your own. Keep the state directory local,
+private and outside the data folder. It holds absolute paths, byte offsets
+and timestamps. Its default is `~/.local/state/custom-memory`. Set
+`CUSTOM_MEMORY_STATE` to override it.
+
+```sh
+python3 -IBS scripts/collect.py enroll search-codex work search laptop codex \
+  "$HOME/.codex/sessions" --workspace "$HOME/code/search"
+python3 -IBS scripts/collect.py tick search-codex
+```
+
+Arguments to `enroll` are a unique profile name, scope, project slug,
+machine nickname, client and transcript directory. It records current file
+lengths as a baseline. No existing content is summarized at enrollment.
+`tick` without a runner counts eligible files without saving or sending data.
+
+| Client | Expected files under the selected folder | Project boundary |
+| --- | --- | --- |
+| `codex` | `rollout-*.jsonl` | Required `--workspace`. Session and turn working directories must match exactly. Subagent sessions are skipped. |
+| `claude` | `*.jsonl` in the selected Claude Code project folder | Required `--workspace`. Mixed or unknown working directories are skipped. Sidechain and tool results are ignored. |
+| `antigravity` | `transcript_full.jsonl` in a dedicated project export | Use **only** a folder containing approved sessions for one project. This adapter cannot infer a workspace. Omit `--workspace`. |
+
+Treat this as a best-effort import of local file formats. It does not read
+a provider account or verify that an agent stayed within its working
+directory. Use a dedicated source folder for sensitive projects. A client
+update may change the format. A zero count does not prove complete coverage.
+
+- Wait for 20 minutes without a file change. New sessions need two user
+  messages, one request of at least 800 characters or a request with at least
+  eight tool actions. One short correction is enough in a processed thread.
+- After processing, the cursor advances to the last observed byte. Keep files
+  append-only. A new filename can look like a new conversation. Re-enroll
+  under a new name before importing an archive or rotating logs.
+- The collector reads metadata to check the project, excludes known tool
+  outputs and masks common secrets and contact patterns. Messages are
+  shortened to a combined budget of 24,000 characters, with priority for
+  user requests and the final reply. This cannot guarantee confidentiality.
+  Never point it at conversations that must stay out of the chosen service.
+
+## Choose a processor
+
+Use **one** of these options only after approving the source and destination.
+A live run may consume credits. The default limit is three eligible sessions
+per invocation. Set `--limit 1` to try one.
+
+- `tick search-codex --program /absolute/path/to/summarizer` runs a trusted
+  executable of your choice. It receives JSON on standard input with
+  `instruction` and `input`. The latter contains `messages` (each with `role`
+  and `text`) and `omitted`. A custom program runs as your account and inherits
+  its environment. Review it first. To keep messages local, use a processor
+  you have verified runs entirely locally.
+- `tick search-codex --claude` invokes [Claude Code in print mode](https://code.claude.com/docs/en/cli-reference).
+  This sends approved excerpts to your configured provider. It uses
+  `--bare`, no built-in tools, disabled MCP tools and no session persistence.
+  It requires a CLI version with these flags and authentication supported by
+  bare mode. Check `claude --help`. An interactive login alone may not work.
+
+The processor must return a JSON object with four single-line strings of
+at most 500 characters each. Use an empty string for unknown fields or `{}`
+for no durable information. No Markdown fences.
+
+```json
+{"summary":"Local tests passed.","waiting":"Product review","next":"Check issue 42","lesson":""}
+```
+
+The processor cannot choose the output path through its response. Each
+draft is labeled unverified and appended once to the session file's local
+modification date, in `journal/YYYY-MM-DD-machine.md`. A conversation that
+spans midnight can contribute to one date. Use `resume` to see recent drafts
+and `daily work --date YYYY-MM-DD` to inspect work journals for a day. Verify
+the source before using a draft as evidence. Run consolidation on one machine.
+
+## Run and monitor
+
+If you want hourly collection, first test the approved command manually.
+A scheduler can then run that exact command once an hour. Use absolute paths,
+a stable environment and the same user. Run `status` separately and monitor
+its exit code. This example uses a processor you provide.
+
+```sh
+python3 -IBS scripts/collect.py tick search-codex --limit 1 --program /absolute/path/to/summarizer
+python3 -IBS scripts/collect.py status search-codex
+```
+
+The collector never edits a scheduler. On failure it leaves the failed
+session pending for the next invocation and returns a nonzero exit code.
+`status` flags a failed run, escalates the message after two hours and warns
+after 24 hours without a run. It does not send notifications. Fresh sessions
+get priority over retries. An error clears when all pending failures recover.
+To stop collection, disable the external schedule.
+Move or rename the corresponding local profile file if you want to retire it.
+Re-enroll on a new machine. Do not sync the local state using Git.

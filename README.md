@@ -8,6 +8,7 @@ self-contained skill, its instructions and supporting resources.
 | Skill | Purpose | Target tools |
 | --- | --- | --- |
 | [agents-maintainer](skills/agents-maintainer/README.md) | Find and fix gaps, errors and repetition in AGENTS.md, CLAUDE.md, GEMINI.md, scoped rules and skills. | Codex, Claude Code, Antigravity CLI |
+| [custom-memory](skills/custom-memory/README.md) | Pick up a project in another agent, track pending decisions and keep a searchable Markdown journal in your own folder. | Codex, Claude Code, Antigravity CLI |
 
 Each skill's README describes its requirements, examples and limitations.
 
