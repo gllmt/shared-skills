@@ -22,12 +22,14 @@ DRAFT_LIMIT = 5
 SENSITIVE = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[\w-]{16,}"
     r"|AKIA[A-Z0-9]{16}|\bBearer\s+[a-z0-9._~-]{12,}"
-    r"|(?:password|passwd|secret|access[_-]?token|api[_-]?key)\b[\"']?\s*[:=]\s*\S+"
+    r"|(?!(?<=Next: )password: reset flow[ \t]*\r?$)(?!(?<=Waiting for: )secret: rotation[ \t]*\r?$)"
+    r"(?:password|passwd|secret|access[_-]?token|api[_-]?key)\b[\"']?\s*[:=]\s*\S+"
     r"|https?://[^/\s:@]+:[^/\s@]+@"
     # Version pins and Git SSH remote URLs are common in project handoffs.
-    r"|(?<![\w.+-])(?!git@[\w.-]+:[\w.-]+/)[\w.+-]+@[\w-]+(?:\.[\w-]+)*"
+    r"|(?<![\w.+-])(?!git@[\w.-]+:[\w.-]+/)(?!(?<=ssh://)git@[\w.-]+(?::\d+)?/[\w.-]+/)"
+    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*"
     r"\.(?:[^\W\d_]{2,}|xn--[\w-]+)(?![\w-])",
-    re.I,
+    re.I | re.M,
 )
 
 
@@ -39,6 +41,19 @@ def require(ok, message):
 def slug(value):
     require(re.fullmatch(SLUG, value) and len(value) <= 100, "Use a short lowercase slug.")
     return value
+
+
+def machine_name(value):
+    require(len(value) <= 89, "Use at most 89 characters for the journal machine name.")
+    return slug(value)
+
+
+def separate(a, b):
+    """Prevent nested stores and aliases of the same directory, including case aliases."""
+    for parent, child in ((a, b), (b, a)):
+        if parent == child or parent in child.parents or (
+                parent.exists() and any(p.exists() and parent.samefile(p) for p in (child, *child.parents))):
+            raise ValueError(f"Choose separate folders: {a} and {b}")
 
 
 def digest(data):
@@ -85,8 +100,33 @@ def regular(path):
     return path
 
 
+class InvalidEncoding(ValueError):
+    """The original must be repaired in place before it can be rewritten."""
+
+
 def read(path):
-    return regular(path).read_bytes().decode("utf-8")
+    # Keep raw line endings for byte-exact versions and conflict detection.
+    try:
+        return regular(path).read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise InvalidEncoding(f"{path.parent.name}/{path.name} is not valid UTF-8. "
+                              "Convert the file to UTF-8 before retrying.") from None
+
+
+def readable(path, issues=None):
+    """Allow partial read-only reports, never a partial rewrite."""
+    try:
+        return read(path)
+    except InvalidEncoding as exc:
+        if issues is None:
+            print(f"Incomplete results. {exc}", file=sys.stderr)
+        else:
+            issues.append(str(exc))
+        return None
+
+
+def lf(text):
+    return text.replace("\r\n", "\n")
 
 
 def replace(path, text):
@@ -131,7 +171,7 @@ def init(root):
 
 def open_scope(root, scope):
     require(scope in SCOPES, "Select work or personal.")
-    require(read(root / ".custom-memory") == FORMAT, "Unknown memory format.")
+    require(lf(read(root / ".custom-memory")) == FORMAT, "Unknown memory format.")
     base = root / scope
     for folder in [base] + [base / name for name in FOLDERS]:
         require(not folder.is_symlink() and (folder.is_dir() or not folder.exists()),
@@ -140,7 +180,11 @@ def open_scope(root, scope):
     return base
 
 
-def target(base, name):
+def target(base, name, *, allow_index=False):
+    if name.casefold() == "memory/index.md":
+        require(allow_index and name == "memory/INDEX.md",
+                "memory/INDEX.md is reserved for the generated index. Use another topic name.")
+        return regular(base / name)
     parts = name.split("/")
     require(len(parts) == 2 and parts[0] in FOLDERS and parts[1].endswith(".md"),
             "Expected folder/lowercase-name.md")
@@ -152,7 +196,12 @@ def target(base, name):
 
 
 def files(base, folder, issues=None):
-    for path in sorted((base / folder).glob("*.md")):
+    directory = base / folder
+    if not directory.exists():
+        return
+    for path in sorted(directory.iterdir()):
+        if path.suffix.casefold() != ".md":
+            continue
         if folder == "memory" and path.name == "INDEX.md":
             continue
         name = folder + "/" + path.name
@@ -177,7 +226,7 @@ def field(text, label):
 
 
 def section(text, label):
-    parts = re.split(r"^## (.+)$", text, flags=re.M)
+    parts = re.split(r"^## (.+)$", lf(text), flags=re.M)
     return dict(zip(parts[1::2], parts[2::2])).get(label, "").strip()
 
 
@@ -192,7 +241,9 @@ def index_text(base, change=None, issues=None):
     if change:
         paths.add(change[0])
     for path in sorted(paths):
-        text = change[1] if change and change[0] == path else read(path)
+        text = change[1] if change and change[0] == path else readable(path, issues)
+        if text is None:
+            continue
         name = title(text, path.stem).replace("[", "(").replace("]", ")")
         summary = field(text, "Summary") or "(summary missing)"
         lines.append(f"- [{name}]({path.name}) {summary}")
@@ -206,12 +257,26 @@ def check_sensitive(text):
         raise ValueError(f"Possible secret or contact detail on line {line}. Review locally.")
 
 
-def prepare_index(base, change=None):
-    content = index_text(base, change)
-    check_sensitive(content)
+def stored_index(base):
     path = regular(base / "memory/INDEX.md")
-    if not path.exists() or read(path) != content:
-        return path, content
+    if path.exists():
+        text = read(path)
+        require(not any(field(text, label) for label in ("Summary", "Source", "Updated")),
+                "memory/INDEX.md contains a topic. Move it to a unique lowercase name first.")
+        return lf(text)
+
+
+def prepare_index(base, change=None):
+    index = regular(base / "memory/INDEX.md")
+    if change and index.exists() and change[0].exists():
+        require(not index.samefile(change[0]), "The topic and generated index must be separate files.")
+    issues = []
+    content = index_text(base, change, issues)
+    if issues:
+        raise ValueError("Cannot write an incomplete index.\n" + "\n".join(issues))
+    check_sensitive(content)
+    if stored_index(base) != content:
+        return index, content
 
 
 def apply_change(change):
@@ -238,9 +303,10 @@ def check(base):
     issues = []
     for name in FOLDERS:
         for path in files(base, name, issues):
-            if name not in ("memory", "projects"):
+            text = readable(path, issues)
+            if text is None or name not in ("memory", "projects"):
                 continue
-            text = read(path)
+            text = lf(text)
             key = path.relative_to(base)
             try:
                 validate(name, text)
@@ -253,33 +319,65 @@ def check(base):
             if len(re.findall(r"^[-*+] ", section(text, "Current"), re.M)) > 15:
                 yield f"{key} over 15 current items"
     yield from issues
-    index = regular(base / "memory/INDEX.md")
-    if not index.is_file() or read(index) != index_text(base, issues=[]):
+    try:
+        stored = stored_index(base)
+    except ValueError as exc:
+        yield str(exc)
+        return
+    errors = []
+    generated = index_text(base, issues=errors)
+    if errors:
+        yield "Incomplete index. Fix the topic errors before rebuilding."
+    elif stored != generated:
         yield "memory/INDEX.md is stale. Run index for this scope."
 
 
-def prepare_entry(base, day, machine, project, summary, source, entry_id):
-    """Prepare an idempotent append before touching either file."""
-    path = target(base, f"journal/{day}-{slug(machine)}.md")
+class JournalError(ValueError):
+    """A local journal problem, safe to report without any session or note content."""
+
+
+def writable_directory(directory):
+    """Check the closest existing parent without creating a preview directory."""
+    parent = directory
+    while not parent.exists() and parent != parent.parent and not parent.is_symlink():
+        parent = parent.parent
+    require(parent.is_dir() and os.access(parent, os.W_OK | os.X_OK),
+            f"Cannot write to directory: {parent}")
+
+
+def pending_entry(base, day, machine, project, entry_id):
+    """Run before a processor call and recheck under the exclusive lock before appending."""
+    machine_name(machine)
+    path = target(base, f"journal/{day}-{machine}.md")
     prefix = f"# Journal {day} ({machine})\n\nUpdated: {day}\nSource: individual entries\n"
     text = read(path) if path.exists() else prefix
+    if not lf(text).startswith(prefix):
+        raise JournalError("Existing hand-written journal. Choose another machine name.")
     marker = f"## {slug(project)} [{entry_id}]"
-    if marker in text.splitlines():
+    if marker not in text.splitlines():
+        writable_directory(path.parent)
+        return path, text, marker
+
+
+def prepare_entry(base, day, machine, project, summary, source, entry_id):
+    pending = pending_entry(base, day, machine, project, entry_id)
+    if not pending:
         return
-    require(text.startswith(prefix), "Existing hand-written journal. Choose another machine name.")
+    path, text, marker = pending
     entry = f"\n{marker}\n\nSource: {source}\n\n{summary.strip()}\n"
     check_sensitive(entry)
-    return path, text.rstrip() + "\n" + entry
+    ending = "\r\n" if "\r\n" in text else "\n"
+    return path, text.rstrip() + ending + entry.replace("\n", ending)
 
 
-def save(base, name, content, expected="new", machine=None):
+def save(base, name, content, expected="new", machine=None, *, report=False):
     """Called under the root lock. A stale writer must reread the current version."""
     path = target(base, name)
-    text = content.strip() + "\n"
+    text = lf(content).strip() + "\n"
     folder = path.parent.name
     validate(folder, text)
     if machine:
-        slug(machine)
+        machine_name(machine)
         require(folder == "projects", "--journal is for project updates.")
     old = read(path) if path.exists() else None
     version = digest(old.encode()) if old is not None else "new"
@@ -296,33 +394,46 @@ def save(base, name, content, expected="new", machine=None):
     if text != old:
         apply_change((path, text))
     apply_change(other)
+    if report and machine:
+        if other:
+            today = dt.date.today().isoformat()
+            if day != today:
+                print(f"Warning: journaling under Updated {day}. Local date is {today}.", file=sys.stderr)
+            print("Journal:", other[0])
+        else:
+            print("Journal unchanged. This entry already exists.")
     return digest(text.encode())
 
 
-def display(path):
-    text = read(path)
+def display(path, *, partial=False):
+    text = readable(path) if partial else read(path)
+    if text is None:
+        return ""
     print(f"{path.parent.name}/{path.name}  version {digest(text.encode())}")
-    print(text, end="")
+    print(lf(text), end="")
+    return text
 
 
 def resume(base, project, all_drafts=False):
-    index = regular(base / "memory/INDEX.md")
     generated = index_text(base)
-    if not index.exists() or read(index) != generated:
-        print("Index is stale. Showing current topic summaries in memory only.")
+    try:
+        if stored_index(base) != generated:
+            print("Index is stale. Showing current topic summaries in memory only.")
+    except ValueError as exc:
+        print(f"Cannot use saved index. {exc}", file=sys.stderr)
     print(generated, end="")
     if project:
         path = target(base, "projects/" + slug(project) + ".md")
+        since = ""
         if path.exists():
-            display(path)
+            since = field(display(path, partial=True), "Updated")
         else:
             print(f"No saved project card for {project}.")
         shown = omitted = 0
-        since = field(read(path), "Updated") if path.exists() else ""
         for log in reversed(list(files(base, "journal"))):
             if log.name[:10] < since:
                 break
-            parts = re.split(r"^## ([^\n]+)$", read(log), flags=re.M)
+            parts = re.split(r"^## ([^\n]+)$", lf(readable(log) or ""), flags=re.M)
             for label, body in reversed(list(zip(parts[1::2], parts[2::2]))):
                 if not label.startswith(project + " [draft-"):
                     continue
@@ -338,7 +449,9 @@ def resume(base, project, all_drafts=False):
 def daily(base, day, days=1):
     print("Saved project status (verify live before acting)")
     for path in files(base, "projects"):
-        text = read(path)
+        text = readable(path)
+        if text is None:
+            continue
         print(f"\n{path.stem} ({field(text, 'Updated')}) {field(text, 'Summary')}")
         print("Waiting for:", section(text, "Waiting for") or "Unknown")
         print("Next:", section(text, "Next") or "Unknown")
@@ -350,7 +463,7 @@ def daily(base, day, days=1):
         if date not in by_day:
             print(f"No journal found for {date}. Coverage unknown.")
         for path in by_day.get(date, []):
-            display(path)
+            display(path, partial=True)
 
 
 def main():
@@ -385,7 +498,7 @@ def main():
     with locked(root, args.action in ("save", "index")):
         base = open_scope(root, args.scope)
         if args.action == "read":
-            display(target(base, args.path))
+            display(target(base, args.path, allow_index=True))
         elif args.action == "resume":
             resume(base, args.project, args.all_drafts)
         elif args.action == "daily":
@@ -396,15 +509,7 @@ def main():
                 prefs = settings()
                 if prefs.get("root") == str(root) and prefs["mode"] != "manual":
                     machine = prefs["machine"]
-            content = sys.stdin.read()
-            version = save(base, args.path, content, args.expect, machine)
-            if machine:
-                day = field(content.strip(), "Updated")
-                today = dt.date.today().isoformat()
-                if day != today:
-                    print(f"Warning: journaling under Updated {day}. Local date is {today}.",
-                          file=sys.stderr)
-                print(f"Journal: {base}/journal/{day}-{machine}.md")
+            version = save(base, args.path, sys.stdin.read(), args.expect, machine, report=True)
             print("Saved version", version)
         elif args.action == "index":
             apply_change(prepare_index(base))

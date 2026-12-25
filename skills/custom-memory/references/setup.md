@@ -10,6 +10,8 @@ Run `python3 -IBS scripts/setup.py --show`. This reads preferences without
 creating a folder. Check whether the user already has an installation or
 existing notes. If a folder is inaccessible, report the error. Never choose
 a replacement silently. Do not initialize anything during a read-only audit.
+To inspect another folder without switching, use `--show --root /absolute/path`.
+Leave installation options out of this command.
 
 ## Choose a setup
 
@@ -27,7 +29,8 @@ exchange. Explain any existing configuration that would change.
 3. **Journal.** Offer `journal` for a dated entry with every requested project
    save or `manual` for explicit entries only. Neither mode reads sessions.
    For `journal` or `hourly` use a stable, lowercase machine nickname such as
-   `laptop`. Use a different nickname on a second machine.
+   `laptop`. Allow up to 89 characters so the date and nickname fit in the
+   journal filename. Use a different nickname on a second machine.
 
 If the user asks for **hourly collection**, follow [the opt-in guide](automation.md)
 before preparing a profile. Confirm the scope, project, source folder, exact
@@ -48,6 +51,13 @@ For manual mode use `--mode manual` and omit `--machine`. From the repository
 root, use `skills/custom-memory/scripts/setup.py`. Running the script with
 no arguments opens the interactive wizard. Supplying options previews the
 plan unless `--apply` is included.
+
+The preview checks the nearest existing parent of each new destination.
+Choose separate directories for the skill, local state and memory, even
+when using environment overrides. Setup stages all client copies before
+initializing the store. A later disk or permission error can still interrupt
+the operation. Check the printed paths, correct the problem and repeat the
+same command. Existing identical installations and saved notes are reused.
 
 Show the planned destinations and behavior. After confirmation, rerun the
 chosen command with `--apply`. Setup stores the folder, mode and optional

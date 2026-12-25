@@ -28,7 +28,8 @@ python3 -IBS skills/custom-memory/scripts/setup.py
 It shows what will change and asks before writing. Choose `both` for Codex
 and Claude Code, or `none` to configure a skill you already installed.
 Pick an empty folder or reuse an existing Custom Memory store. Choose a
-short machine nickname such as `laptop` for journal filenames.
+short lowercase machine nickname such as `laptop` for journal filenames
+(89 characters maximum). Use a different nickname on each machine.
 
 | Mode | When the journal changes |
 | --- | --- |
@@ -43,7 +44,8 @@ from the repository root. Omit `--apply` to preview it.
 python3 -IBS skills/custom-memory/scripts/setup.py --clients both --mode journal --machine laptop --apply
 ```
 
-Setup never starts a timer, contacts a model, enables Git sync or changes your
+Setup checks the destination folders and stages all copies before installing
+the skill. It never starts a timer, contacts a model, enables Git sync or changes your
 agent's general instructions. It leaves differing installations untouched.
 See [setup and upgrades](references/setup.md) for all choices. Start a fresh
 client session after installation.
@@ -87,9 +89,9 @@ save your own content. The `personal` folder has the same layout as `work`.
 | Inside each scope | What writes it |
 | --- | --- |
 | `projects/<project>.md` | A requested project save records status, decisions, pending work and the next step. |
-| `journal/YYYY-MM-DD-machine.md` | A journaled save uses the card's `Updated` date. The command prints the path and warns if the date differs from today. |
+| `journal/YYYY-MM-DD-machine.md` | A new entry uses the card's `Updated` date. The command prints the path and warns if the date differs from today. Repeated saves report an unchanged journal. |
 | Drafts in the same journal | An approved live collector run adds unverified summaries after at least 20 minutes of inactivity. It never updates project cards. |
-| `memory/<topic>.md` and `memory/INDEX.md` | Saving a reusable lesson updates the topic and rebuilds the index. |
+| `memory/<topic>.md` and `memory/INDEX.md` | Saving a reusable lesson updates the topic and rebuilds the index. The name `index.md` is reserved in this folder on every system. |
 | `notes/`, `inbox/`, `sources/` | Requested notes, captures and approved transcript excerpts. |
 
 Your local preferences and collection profiles stay in
@@ -129,6 +131,10 @@ current status before acting. When I ask, save a handoff with a journal entry.
 
 ## Privacy and maintenance
 
+- Keep notes in UTF-8. Both LF and CRLF line endings work. Before moving a
+  store, run `python3 -IBS scripts/memory.py check work` and repeat for
+  `personal` from the skill folder. [Resolve any naming or encoding conflicts](references/workflows.md#choose-a-destination)
+  before rebuilding the index.
 - `work` and `personal` organize information. Anyone with access to the root
   can read both. Use separate roots or accounts for different trust boundaries.
 - Text shown to a hosted agent can reach its provider. Review data before

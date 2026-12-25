@@ -87,7 +87,7 @@ metadata and headings below. Write the content in the user's language.
    **The card's `Updated` date selects the journal.** Set it to the local
    date for a current handoff. A historical date writes to that day's journal
    and prints a warning. Check the printed path. Identical handoffs on the
-   same machine are skipped. Use a different nickname if a hand-written
+   same machine report `Journal unchanged`. Use a different nickname if a hand-written
    journal already occupies that path.
 5. Reread the result and run `check work` or `check personal`. Changes to
    topics made via `save` update the index. After hand editing or merging
@@ -103,6 +103,19 @@ An editor, Git process or different machine can change a file outside that
 lock. Keep only one writer active when editing by hand or syncing.
 
 ## Choose a destination
+
+Use UTF-8 Markdown with LF or CRLF line endings. A version identifies the
+actual bytes, so reread a file if an editor changed its line endings.
+`resume` and `daily` warn about unreadable files and show the records they
+can read. `check` lists affected paths. Preserve a copy before correcting an
+encoding or name. A topic that cannot be indexed blocks index writes.
+
+Read the saved index with `python3 -IBS scripts/memory.py read work memory/INDEX.md`.
+`resume work` computes the current summaries without changing the saved file.
+Only the generator can write `memory/INDEX.md`. On a case-sensitive filesystem,
+move a legacy topic such as `memory/index.md` to a unique name such as
+`memory/query-index.md` before syncing. Check its contents and update links
+first. Run `index work` and `check work` afterwards. Repeat for `personal` if needed.
 
 | Path inside the scope | What to keep |
 | --- | --- |
@@ -151,7 +164,8 @@ On the same machine, run `python3 -IBS scripts/collect.py relocate NAME --root
 /absolute/new/path` for each existing profile. This preserves offsets. For
 hourly mode, first select `journal` at the new location, relocate profiles,
 then select `hourly` again with matching settings. Verify each dry run before
-restarting schedules. A new machine needs its own enrollment.
+restarting schedules. A previous failure remains visible until a successful
+live run. A new machine needs its own enrollment.
 
 If using Git, initialize a separate **private** repository after creating
 the folder. Inspect the remote and files before the first push. Do not

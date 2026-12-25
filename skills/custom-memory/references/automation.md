@@ -17,7 +17,8 @@ run from the installed skill folder after `memory.py init`. Replace the
 example paths and names with your own. Keep the state directory local,
 private and outside the data folder. It holds absolute paths, byte offsets
 and timestamps. Its default is `~/.local/state/custom-memory`. Set
-`CUSTOM_MEMORY_STATE` to override it.
+`CUSTOM_MEMORY_STATE` to override it. The data and state folders must be
+separate. Neither may be inside the other.
 
 ```sh
 python3 -IBS scripts/collect.py enroll search-codex work search laptop codex \
@@ -26,7 +27,7 @@ python3 -IBS scripts/collect.py tick search-codex
 ```
 
 Arguments to `enroll` are a unique profile name, scope, project slug,
-machine nickname, client and transcript directory. It records current file
+machine nickname (up to 89 characters), client and transcript directory. It records current file
 lengths as a baseline. No existing content is summarized at enrollment.
 `tick` without a runner counts eligible files without saving or sending data.
 
@@ -35,6 +36,12 @@ lengths as a baseline. No existing content is summarized at enrollment.
 | `codex` | `rollout-*.jsonl` | Required `--workspace`. Session and turn working directories must match exactly. Subagent sessions are skipped. |
 | `claude` | `*.jsonl` in the selected Claude Code project folder | Required `--workspace`. Mixed or unknown working directories are skipped. Sidechain and tool results are ignored. |
 | `antigravity` | `transcript_full.jsonl` in a dedicated project export | Use **only** a folder containing approved sessions for one project. This adapter cannot infer a workspace. Omit `--workspace`. |
+
+For Codex and Claude, absolute paths through links are accepted only while
+they resolve to the enrolled directory. Mixed, missing or unverifiable
+workspaces are excluded. Null text blocks supply no dialogue. Recognized
+metadata blocks are removed before selecting requests. An unmatched metadata
+tag excludes that message.
 
 Treat this as a best-effort import of local file formats. It does not read
 a provider account or verify that an agent stayed within its working
@@ -52,12 +59,19 @@ update may change the format. A zero count does not prove complete coverage.
   shortened to a combined budget of 24,000 characters, with priority for
   user requests and the final reply. This cannot guarantee confidentiality.
   Never point it at conversations that must stay out of the chosen service.
+  IPv4 addresses, valid migration dates and numbers labeled as timestamps
+  or CI runs can pass through. Ambiguous long numbers are masked even if
+  they might be identifiers.
 
 ## Choose a processor
 
 Use **one** of these options only after approving the source and destination.
 A live run may consume credits. The default limit is three eligible sessions
-per invocation. Set `--limit 1` to try one.
+per invocation. Set `--limit 1` to try one. Before dispatch, the collector
+checks the journal for a conflicting hand-written file or an existing draft.
+A conflict leaves the cursor in place and consumes no processor attempts.
+Preserve the manual journal and resolve the filename conflict before retrying.
+The collector checks the destination again under a lock before appending.
 
 - `tick search-codex --program /absolute/path/to/summarizer` runs a trusted
   executable of your choice. It receives JSON on standard input with
@@ -87,6 +101,12 @@ five drafts for the project from the card date onward, including multiple
 drafts from one machine. Use `--all-drafts` for the rest or
 `daily work --date YYYY-MM-DD` to inspect work journals for a day. Verify
 the source before using a draft as evidence. Run consolidation on one machine.
+Each new draft ID incorporates the source directory, relative file identity,
+byte range and content digest. Paths stay out of the draft ID. Existing
+profiles retain their offsets. The first run after upgrading rechecks cached
+exclusions. Preview it without a runner before resuming automation. If a
+previous run advanced a cursor without saving a draft, review the original
+session locally. Upgrading does not replay processed history.
 
 ## Run and monitor
 
@@ -103,6 +123,9 @@ python3 -IBS scripts/collect.py status search-codex
 `tick` counts skipped files by reason. `workspace-mismatch` includes sessions
 that switched into a subdirectory. `active` and `writing` indicate a recent or
 incomplete file. `too-short` means the threshold has not been reached.
+`pre-enrollment` identifies new or changed files whose modification time
+predates or equals the enrollment time. `already-saved` means the entry
+exists and a live run can restore the cursor without another processor call.
 `status` shows counts from the last live run. Counts cover only the files
 inspected before the run limit. A dry run never changes state.
 

@@ -34,7 +34,8 @@ result. On a read-only request, only report what is missing.
   only relevant references with `memory read work memory/topic.md`. If output
   is truncated, retrieve the missing part. A missing card means unknown state.
   Up to five drafts appear since the card date. Use `--all-drafts` for a
-  complete review when more are reported. Surface skipped-file warnings.
+  complete review when more are reported. Surface skipped files and incomplete
+  results. If a file is unreadable, name it and keep the original intact.
 - For a daily update, run `memory daily work --date YYYY-MM-DD` for the
   requested local date. Include all machine journals for that day. For a
   week use `--days 7` with its end date, keeping the project summary once.
@@ -59,6 +60,8 @@ reread, reconcile and preserve the other writer's changes.
   local date for `Updated` unless the user requested a historical entry.
   Honor the configured journal behavior, `--journal MACHINE` for an explicit
   entry or `--no-journal` for a card-only request. A review is read-only.
+- Save UTF-8 Markdown. Reserve `memory/INDEX.md` and every case variant for
+  the generated index. Resolve conflicts before rebuilding it.
 - Keep one reusable topic per working question and permission boundary.
   Search existing summaries first. Keep exceptions and the reason a rule
   exists. Put long examples in linked notes. Skip facts already clear from code.

@@ -1,5 +1,6 @@
 """Guide a local installation. No network, processor calls or background jobs."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -62,11 +63,6 @@ def destinations(clients):
     return paths
 
 
-def separate(a, b):
-    mem.require(a != b and a not in b.parents and b not in a.parents,
-                f"Choose separate folders: {a} and {b}")
-
-
 def install_plan(targets):
     writes = []
     seen = {SKILL}
@@ -86,21 +82,21 @@ def install_plan(targets):
                         f"Different skill already at {path}. Compare versions before upgrading.")
             print("Already installed:", path)
         else:
+            mem.writable_directory(path.parent)
             writes.append(path)
             print("Install:", path)
     return writes
 
 
-def install(path):
+def stage(path, stack):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
-        staged = Path(tmp) / "custom-memory"
-        for name in PACKAGE:
-            dest = staged / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(mem.regular(SKILL / name), dest)
-        mem.require(not path.exists() and not path.is_symlink(), f"Destination changed: {path}")
-        staged.rename(path)
+    tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=path.parent))
+    staged = Path(tmp) / "custom-memory"
+    for name in PACKAGE:
+        dest = staged / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(mem.regular(SKILL / name), dest)
+    return staged
 
 
 def check_profile(path, config):
@@ -139,7 +135,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--show", action="store_true", help="show current preferences only")
     parser.add_argument("--apply", action="store_true", help="apply the requested local setup")
-    parser.add_argument("--clients", choices=CLIENTS, default="none", help="which user skill folders to copy to")
+    parser.add_argument("--clients", choices=CLIENTS, help="which user skill folders to copy to")
     parser.add_argument("--root", help="absolute memory folder to create or reuse")
     parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--machine", help="stable journal nickname for journal or hourly mode")
@@ -156,9 +152,11 @@ def main():
     args = parser.parse_args()
     state = mem.state_directory()
     if args.show:
-        root = mem.root_path()
+        mem.require(all(value is None or value is False for key, value in vars(args).items()
+                        if key not in ("show", "root")), "--show only accepts --root.")
+        root = mem.root_path(args.root)
         prefs = mem.settings()
-        print("Active folder:", root)
+        print("Selected folder:" if args.root else "Active folder:", root)
         ready = (root / ".custom-memory").is_file()
         if ready:
             for scope in mem.SCOPES:
@@ -172,8 +170,9 @@ def main():
         if mode == "hourly":
             print("Collection requires an external schedule. Scheduler status is unknown.")
         if prefs and prefs["root"] != str(root):
-            print("Environment overrides configured folder:", prefs["root"])
+            print("Configured folder:" if args.root else "Environment overrides configured folder:", prefs["root"])
         return
+    args.clients = args.clients or "none"
     wizard = len(sys.argv) == 1
     if wizard:
         interactive(args)
@@ -181,10 +180,12 @@ def main():
     root = mem.root_path(args.root)
     if "CUSTOM_MEMORY_DIR" in os.environ:
         mem.require(root == mem.root_path(), "Update or unset CUSTOM_MEMORY_DIR before changing folders.")
-    separate(root, state)
+    mem.separate(root, state)
     for path in [SKILL] + destinations("both"):
-        separate(root, path.resolve())
-        separate(state, path.resolve())
+        mem.separate(root, path.resolve())
+        mem.separate(state, path.resolve())
+    mem.writable_directory(root)
+    mem.writable_directory(state)
     if (root / ".custom-memory").exists():
         for scope in mem.SCOPES:
             mem.open_scope(root, scope)
@@ -196,7 +197,7 @@ def main():
     prefs = {"root": str(root), "mode": args.mode}
     if args.mode != "manual":
         mem.require(args.machine, "Choose --machine for journal or hourly mode.")
-        prefs["machine"] = mem.slug(args.machine)
+        prefs["machine"] = mem.machine_name(args.machine)
     else:
         mem.require(not args.machine, "Manual mode does not need a machine name.")
     print("Save mode:", args.mode, prefs.get("machine", ""))
@@ -218,22 +219,36 @@ def main():
     if not args.apply:
         print("Preview only. No changes.")
         return
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with mem.locked(state):
+    with ExitStack() as stack:
+        # Finish every copy before publishing a client or initializing the store.
+        staged = [(path, stage(path, stack)) for path in writes]
+        if not state.exists():
+            state.mkdir(mode=0o700, parents=True, exist_ok=True)
+            print("Created state folder:", state)
+        # A previously absent folder may now reveal a case alias on this volume.
+        mem.separate(root, state)
+        stack.enter_context(mem.locked(state))
         mem.require(current == mem.settings(), "Preferences changed. Run setup again.")
         if args.mode == "hourly":
             check_profile(profile, config)
+        for path, _ in staged:
+            mem.require(not path.exists() and not path.is_symlink(), f"Destination changed: {path}")
         if (root / ".custom-memory").exists():
             for scope in mem.SCOPES:
                 mem.open_scope(root, scope)
         else:
             mem.init(root)
-        for path in writes:
-            install(path)
+            print("Initialized memory:", root)
+        for path, copy in staged:
+            mem.require(not path.exists() and not path.is_symlink(), f"Destination changed: {path}")
+            copy.rename(path)
+            print("Installed:", path)
         if args.mode == "hourly" and not profile.exists():
             collect.enroll(config, profile)
+            print("Created profile:", profile)
         if prefs != current:
             mem.replace(state / "settings", json.dumps(prefs, indent=2) + "\n")
+            print("Saved preferences:", state / "settings")
     for scope in mem.SCOPES:
         base = mem.open_scope(root, scope)
         print(f"{scope}: {base}/projects, {base}/memory/INDEX.md, {base}/journal")
