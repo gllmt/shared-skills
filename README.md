@@ -14,6 +14,9 @@ Each skill's README describes its requirements, examples and limitations.
 
 ## Installation
 
+For Custom Memory, the [guided installer](skills/custom-memory/README.md#guided-installation)
+can copy the skill and set up your private notes folder in one step.
+
 From a local copy of this repository, copy the complete `skills/<skill>/`
 folder into one location per tool.
 

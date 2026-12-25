@@ -3,7 +3,9 @@
 Use the script from the installed skill, even if your notes live on a server.
 The examples run from the skill folder. In other directories use an absolute
 path to `scripts/memory.py`. Supply `--root /absolute/path` **before** the
-command to override the environment for one call.
+command to override the environment for one call. The default order is
+`CUSTOM_MEMORY_DIR`, the folder saved by [setup](setup.md), then
+`~/.custom-memory`. Configured journal defaults apply only to the saved folder.
 
 ## Worked example
 
@@ -79,15 +81,20 @@ metadata and headings below. Write the content in the user's language.
    the digest just read. Omitting `--expect` creates a new file only.
    If a version changed, read the new text and reconcile the difference.
    Explicitly flag conflicts that evidence cannot settle.
-4. To record a handoff, add `--journal laptop` to the project save. Replace
-   `laptop` with a stable, private machine nickname. It adds a dated entry
-   with the summary, pending decision, next step and source. Identical entries
-   on that machine are skipped. A hand-written journal with the same name is
-   protected. Choose another nickname if needed.
+4. For a handoff in manual mode, add `--journal laptop` to the project save.
+   Replace `laptop` with a stable, private machine nickname. Journal and hourly
+   modes do this by default. Use `--no-journal` for one card-only save.
+   **The card's `Updated` date selects the journal.** Set it to the local
+   date for a current handoff. A historical date writes to that day's journal
+   and prints a warning. Check the printed path. Identical handoffs on the
+   same machine are skipped. Use a different nickname if a hand-written
+   journal already occupies that path.
 5. Reread the result and run `check work` or `check personal`. Changes to
    topics made via `save` update the index. After hand editing or merging
    topics, run `index work` to rebuild it, then `check work`. Read-only calls
-   report a stale index without writing to disk.
+   report a stale index without writing to disk. Lists skip malformed filenames
+   with a warning. `check` reports them, including journals. Review conflicts
+   before renaming a file or merging any text.
 
 Each replacement is atomic on the local filesystem. A crash between separate
 files can leave a stale index or missing journal entry. Check the current
@@ -133,11 +140,18 @@ changes. For an authorized cleanup, work on the affected topics only.
 
 ## Move or sync
 
-Copy the complete data directory, including `.custom-memory`, to a private
-location. Set `CUSTOM_MEMORY_DIR` in each client and run `check` per scope.
-The clients need the same data, not a shared account. Only Markdown and the
-format marker belong in the memory repository. Keep executable skills,
-local collector state and credentials separate.
+Pause any scheduled collection first. Copy the full data directory, including
+`.custom-memory`, to a private location. Update or unset `CUSTOM_MEMORY_DIR`
+in all clients and jobs. Run [setup](setup.md) for the copied folder with
+`--clients none`. Keep the same machine nickname on the same machine.
+Run `check` for both scopes and compare a known card. Keep preferences,
+profiles, credentials and executable code outside the memory repository.
+
+On the same machine, run `python3 -IBS scripts/collect.py relocate NAME --root
+/absolute/new/path` for each existing profile. This preserves offsets. For
+hourly mode, first select `journal` at the new location, relocate profiles,
+then select `hourly` again with matching settings. Verify each dry run before
+restarting schedules. A new machine needs its own enrollment.
 
 If using Git, initialize a separate **private** repository after creating
 the folder. Inspect the remote and files before the first push. Do not

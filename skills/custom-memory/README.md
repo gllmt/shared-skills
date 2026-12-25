@@ -1,59 +1,113 @@
 # Custom Memory
 
-Start a feature in Codex and ask Claude Code to review it five days later.
-The diff shows what changed. Your project card explains which behavior is
-still waiting for product approval and why you kept a fallback.
+Start a feature in Codex. Five days later, ask Claude Code what still needs
+product approval. Both agents can read the same project card, including the
+decision you made about a case that will wait until the next release.
 
-Custom Memory is a portable skill and a small set of Python scripts. It keeps
-your data in a separate folder of Markdown files. You can read and edit the
-files with a text editor, move them to another machine or put them in a private
-Git repository. The folder starts empty.
+The skill contains instructions and Python scripts. Your notes go in a separate
+folder on your machine, by default `~/.custom-memory/`. You can edit the
+Markdown files, move them or keep them in a private Git repository.
 
-## Install
+## Guided installation
 
-Use Python 3.9 or later on macOS or Linux. The scripts use the standard library
-and local file locks. Use a supported Python release for everyday use.
+Use Python 3.9 or later on macOS or Linux. The scripts use the standard library.
+From a local copy of Shared Skills, ask your agent:
 
-From a local copy of Shared Skills, copy the **whole folder** to one location
-per client. Skip a destination that already exists and compare before updating.
+```text
+Read skills/custom-memory/SKILL.md and guide me through installation.
+Help me choose the clients, the folder for my notes and when to write the
+journal. Show me the plan before applying it, then check the installation.
+```
 
-| Client | Personal location | Invoke |
+Or run the [setup assistant](scripts/setup.py) from the repository root:
+
+```bash
+python3 -IBS skills/custom-memory/scripts/setup.py
+```
+
+It shows what will change and asks before writing. Choose `both` for Codex
+and Claude Code, or `none` to configure a skill you already installed.
+Pick an empty folder or reuse an existing Custom Memory store. Choose a
+short machine nickname such as `laptop` for journal filenames.
+
+| Mode | When the journal changes |
+| --- | --- |
+| `manual` | Only when you explicitly include a journal entry in a project save. |
+| `journal` (suggested) | Each time you ask to save a project card. Identical handoffs for the day are skipped. |
+| `hourly` (experimental) | Same as `journal`, plus a profile for optional session summaries. An external scheduler and a processor are required to produce drafts. |
+
+For a repeatable installation with the suggested settings, run the following
+from the repository root. Omit `--apply` to preview it.
+
+```sh
+python3 -IBS skills/custom-memory/scripts/setup.py --clients both --mode journal --machine laptop --apply
+```
+
+Setup never starts a timer, contacts a model, enables Git sync or changes your
+agent's general instructions. It leaves differing installations untouched.
+See [setup and upgrades](references/setup.md) for all choices. Start a fresh
+client session after installation.
+
+| Client | Personal skill folder | Invoke |
 | --- | --- | --- |
 | [Codex](https://learn.chatgpt.com/docs/build-skills) | `~/.agents/skills/custom-memory/` | `$custom-memory` |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/custom-memory/` | `/custom-memory` |
 | [Antigravity CLI](https://antigravity.google/docs/skills/) | `~/.agents/skills/custom-memory/` | `/custom-memory` |
 
-For example, to install for both Codex and Claude Code from the repository root,
-inspect [the instructions](SKILL.md) and [the helper](scripts/memory.py), then run
+If you already installed the full skill and only need an empty store in
+manual mode, run this once. Skip this step after guided setup.
 
 ```sh
-for client in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
-  mkdir -p "$client" || break
-  if mkdir "$client/custom-memory"; then
-    cp -R skills/custom-memory/. "$client/custom-memory/"
-  fi
-done
+python3 -IBS "$HOME/.agents/skills/custom-memory/scripts/memory.py" init
 ```
 
-Start a new session. Set `CUSTOM_MEMORY_DIR` to the same absolute directory
-in each client if you prefer a different location. The default is
-`~/.custom-memory`. Keep it outside code checkouts and skill installations.
-The agent needs read access to that folder and write access for saving.
-Respect your client's sandbox. Use an approved location if necessary.
+For Claude Code alone, replace `.agents` with `.claude`. Both clients need
+access to the same data folder. Respect your client's sandbox.
+
+## Where the files live
+
+A new store starts with two empty indexes. The examples below appear as you
+save your own content. The `personal` folder has the same layout as `work`.
+
+```text
+~/.custom-memory/
+  .custom-memory
+  work/
+    projects/search.md
+    journal/2026-04-04-laptop.md
+    memory/INDEX.md
+    memory/query-tests.md
+    notes/
+    inbox/
+    sources/
+  personal/
+    ...
+```
+
+| Inside each scope | What writes it |
+| --- | --- |
+| `projects/<project>.md` | A requested project save records status, decisions, pending work and the next step. |
+| `journal/YYYY-MM-DD-machine.md` | A journaled save uses the card's `Updated` date. The command prints the path and warns if the date differs from today. |
+| Drafts in the same journal | An approved live collector run adds unverified summaries after at least 20 minutes of inactivity. It never updates project cards. |
+| `memory/<topic>.md` and `memory/INDEX.md` | Saving a reusable lesson updates the topic and rebuilds the index. |
+| `notes/`, `inbox/`, `sources/` | Requested notes, captures and approved transcript excerpts. |
+
+Your local preferences and collection profiles stay in
+`~/.local/state/custom-memory/`, outside the notes. Run
+`python3 -IBS skills/custom-memory/scripts/setup.py --show` from the repository
+to see your active folder and mode. `CUSTOM_MEMORY_DIR` overrides the saved path.
 
 ## Try a handoff
 
-Ask your first agent to set up a private folder and record an actual decision.
-The following example uses a fictional search project.
+In Codex, try this fictional example with a new project:
 
 ```text
-$custom-memory Initialize my memory. In work, save project search.
+$custom-memory Save work project search with a journal entry for laptop.
 The accent matching tests pass locally. We kept the fallback pending a product
-decision on accented searches. The source is issue 42. Add a journal entry
-for this machine, laptop. Do not commit or sync anything.
+decision on accented searches. The source is issue 42. Do not commit or sync.
 ```
 
-In a second client using the same folder, try
+In Claude Code on the same machine:
 
 ```text
 /custom-memory Resume work project search. What did we test, what are we
@@ -61,49 +115,27 @@ waiting for and which issue should I read? Do not change any files.
 ```
 
 The answer should distinguish a passing local test from the pending product
-decision and refer you to issue 42. To see the files and run this exercise
-without a model, use the [worked example](references/workflows.md#worked-example).
+decision and refer you to issue 42. The [worked example](references/workflows.md#worked-example)
+replays this without a model.
 
-For more than one project, ask `What am I still waiting for across my work
-projects?`. To keep a reusable lesson, ask `Save this test convention as a
-work topic, including its exception.`
-
-## Make it part of your workflow
-
-Manual use works on its own. For automatic lookup, add a short instruction
-to a trusted, private client configuration for the relevant project. Replace
-the scope and project before using it.
+For automatic lookup, you can add a short instruction to a trusted, private
+project configuration. Replace the scope and project name first.
 
 ```text
 Before working on this project, use custom-memory to resume work project
 search. Read the index and project card, then only relevant notes. Verify
-current status before acting. Save a handoff when I ask.
+current status before acting. When I ask, save a handoff with a journal entry.
 ```
 
-For optional hourly summaries, see [session collection](references/automation.md).
-It requires separate opt-in, a summarizer and a scheduler. The collector writes
-unverified journal drafts. A deliberate review promotes durable decisions.
-Installation starts no processes and changes no client settings.
+## Privacy and maintenance
 
-## What stays in your folder
-
-- `work/` and `personal/` each have an independent index, project cards, notes,
-  journal, sources and inbox. These folders help organize information. Anyone
-  with access to the root can read both. Use separate roots or accounts for
-  different trust boundaries.
-- The [workflow guide](references/workflows.md) covers daily summaries, stale
-  entries, transcripts and consolidation. The helper validates files, serializes
-  local saves and refuses outdated versions. The agent decides what to keep.
-- Git is optional. [Moving or sharing the folder](references/workflows.md#move-or-sync)
-  is separate from installing the skill. No credentials, account access or
-  network calls are needed by `memory.py`. Text you show to a hosted agent can
-  reach its provider. Review data before sharing or committing it.
-
-Removing the installed skill leaves your notes in place. Disable any timer you
-set up separately. The [MIT license](LICENSE) covers this skill.
-
-## Test locally
-
-From the skill folder, run `python3 -IBS scripts/test_memory.py`. The suite
-uses temporary files, synthetic transcripts and a fake summarizer. It never
-needs an account or a live model.
+- `work` and `personal` organize information. Anyone with access to the root
+  can read both. Use separate roots or accounts for different trust boundaries.
+- Text shown to a hosted agent can reach its provider. Review data before
+  sharing it. [Session collection](references/automation.md) requires separate
+  approval for the source and processor. It excludes pre-enrollment history.
+- The [workflow guide](references/workflows.md) covers daily summaries,
+  consolidation and [moving the folder](references/workflows.md#move-or-sync).
+  Removing a skill leaves your notes in place. Disable any schedule separately.
+- From the skill folder, run `python3 -IBS scripts/test_memory.py` to test with
+  temporary folders, synthetic sessions and a fake processor. [MIT license](LICENSE).

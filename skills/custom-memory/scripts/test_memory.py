@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,7 @@ class LocalMemory(unittest.TestCase):
         self.root = self.directory / "private data"
         mem.init(self.root)
         self.base = mem.open_scope(self.root, "work")
-        self.env = dict(os.environ, CUSTOM_MEMORY_DIR=str(self.root),
+        self.env = dict(os.environ, HOME=str(self.directory), CUSTOM_MEMORY_DIR=str(self.root),
                         CUSTOM_MEMORY_STATE=str(self.directory / "state"))
 
     def cli(self, *args, script="memory.py", stdin="", code=0):
@@ -83,6 +84,61 @@ class LocalMemory(unittest.TestCase):
 
 
 class TestMemory(LocalMemory):
+    def test_version_git_and_sensitive_line(self):
+        technical = "Updated react@18.3.1 in git@github.com:acme/search.git at 2026-04-04 10:30"
+        self.cli("save", "work", "projects/search.md", stdin=CARD + technical)
+        self.assertIn(technical, self.cli("resume", "work", "search"))
+        for contact in ("report@example.invalid", "git@example.invalid", "a.b+qa@sub.example.invalid"):
+            result = self.cli("save", "work", "projects/new.md", stdin=CARD + contact, code=1)
+            self.assertIn(f"line {len(CARD.splitlines()) + 1}", result)
+            self.assertNotIn(contact, result)
+
+    def test_unexpected_filenames_do_not_block_valid_records(self):
+        self.cli("save", "work", "projects/search.md", "--journal", "laptop", stdin=CARD)
+        invalid = ["memory/Search conflict.md", "projects/README.md",
+                   "journal/2026-04-05 notes.md", "journal/2026-02-31.md"]
+        for name in invalid:
+            (self.base / name).write_text("unrelated content")
+        before = snapshot(self.root)
+        resume = self.cli("resume", "work", "search")
+        daily = self.cli("daily", "work", "--date", "2026-04-04")
+        check = self.cli("check", "work", code=1)
+        for name in invalid:
+            self.assertIn(name, check)
+            self.assertIn(name, resume + daily)
+        for result in (resume, daily):
+            self.assertIn("Product review", result)
+            self.assertNotIn("unrelated content", result)
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_journal_path_and_local_date_warning(self):
+        today = dt.date.today()
+        for name, date in (("current", today), ("past", today - dt.timedelta(days=1))):
+            result = self.cli("save", "work", f"projects/{name}.md", "--journal", "desktop",
+                              stdin=CARD.replace("2026-04-04", str(date)))
+            path = self.base / f"journal/{date}-desktop.md"
+            self.assertIn(str(path), result)
+            self.assertTrue(path.is_file())
+            self.assertEqual("Warning:" in result, name == "past")
+
+    def test_recent_drafts_include_same_machine_and_can_expand(self):
+        mem.save(self.base, "projects/search.md", CARD)
+        for i in range(8):
+            day = "2026-04-04" if i else "2026-04-03"
+            mem.apply_change(mem.prepare_entry(self.base, day, "laptop", "search", f"Draft item {i}",
+                                               "codex" if i % 2 else "claude", f"draft-{i}"))
+        mem.apply_change(mem.prepare_entry(self.base, day, "laptop", "other", "Other project",
+                                           "claude", "draft-9"))
+        result = self.cli("resume", "work", "search")
+        self.assertIn("2 more drafts omitted", result)
+        self.assertEqual(result.count("Draft item"), 5)
+        self.assertIn("Draft item 6", result)
+        self.assertIn("Draft item 7", result)
+        full = self.cli("resume", "work", "search", "--all-drafts")
+        self.assertEqual(full.count("Draft item"), 7)
+        self.assertNotIn("Draft item 0", full)
+        self.assertNotIn("Other project", full)
+
     def test_init_declines_existing_root_and_nonempty_folder(self):
         before = snapshot(self.directory)
         for directory in (self.root, self.directory):
@@ -222,6 +278,118 @@ class TestMemory(LocalMemory):
         self.assertEqual(snapshot(self.root), before)
 
 
+class TestSetup(LocalMemory):
+    def setUp(self):
+        super().setUp()
+        del self.env["CUSTOM_MEMORY_DIR"]
+        del self.env["CUSTOM_MEMORY_STATE"]
+        self.default = self.directory / ".custom-memory"
+        self.state = self.directory / ".local/state/custom-memory"
+        self.codex = self.directory / ".agents/skills/custom-memory"
+        self.claude = self.directory / ".claude/skills/custom-memory"
+
+    def test_preview_cancel_and_show_leave_home_unchanged(self):
+        before = snapshot(self.directory)
+        self.assertIn("Initialized: False", self.cli("--show", script="setup.py"))
+        self.assertIn("Preview only", self.cli("--mode", "manual", "--clients", "both", script="setup.py"))
+        self.assertIn("Preview only", self.cli(script="setup.py", stdin="both\n\njournal\nlaptop\nno\n"))
+        self.assertEqual(before, snapshot(self.directory))
+        for folder in (self.default, self.state, self.codex, self.claude):
+            self.assertFalse(folder.exists())
+
+    def test_wizard_installs_two_clients_and_preserves_notes(self):
+        answers = "both\n\njournal\nlaptop\nyes\n"
+        self.cli(script="setup.py", stdin=answers)
+        self.assertIn("Journal machine: laptop", self.cli("--show", script="setup.py"))
+        save = self.cli("save", "work", "projects/search.md", stdin=CARD,
+                        script=self.codex / "scripts/memory.py")
+        self.assertIn(str(self.default / "work/journal/2026-04-04-laptop.md"), save)
+        self.cli("save", "work", "projects/other.md", "--no-journal", stdin=CARD)
+        self.cli("save", "work", "memory/accents.md", stdin=TOPIC)
+        report = self.cli("daily", "work", "--date", "2026-04-04",
+                          script=self.claude / "scripts/memory.py")
+        self.assertEqual(report.count("## search ["), 1)
+        self.assertNotIn("## other [", report)
+        before = snapshot(self.directory)
+        self.cli(script="setup.py", stdin=answers)
+        self.assertEqual(before, snapshot(self.directory))
+        self.assertEqual(list(self.state.iterdir()), [self.state / "settings"])
+        self.assertTrue((self.codex / "references/setup.md").is_file())
+        self.assertFalse((self.default / ".git").exists())
+
+    def test_manual_and_override_are_explicit(self):
+        self.cli("--mode", "manual", "--root", self.root, "--apply", script="setup.py")
+        self.cli("save", "personal", "projects/search.md", stdin=CARD)
+        self.assertFalse(list((self.root / "personal/journal").iterdir()))
+        self.cli("--mode", "journal", "--machine", "laptop", "--root", self.root, "--apply",
+                 script="setup.py")
+        other = self.directory / "another store"
+        self.env["CUSTOM_MEMORY_DIR"] = str(other)
+        self.cli("init")
+        self.assertIn("Environment overrides", self.cli("--show", script="setup.py"))
+        self.cli("save", "work", "projects/search.md", stdin=CARD)
+        self.assertFalse(list((other / "work/journal").iterdir()))
+        self.assertFalse((self.root / "work/projects/search.md").exists())
+        self.cli("--mode", "manual", "--root", self.root, "--apply", script="setup.py", code=1)
+
+    def test_clients_sharing_a_skills_directory_install_once(self):
+        self.codex.parent.mkdir(parents=True)
+        self.claude.parent.parent.mkdir()
+        self.claude.parent.symlink_to(self.codex.parent)
+        output = self.cli("--mode", "manual", "--clients", "both", "--apply", script="setup.py")
+        self.assertEqual(output.count("Install:"), 1)
+        self.assertTrue((self.claude / "SKILL.md").samefile(self.codex / "SKILL.md"))
+        self.cli("check", "work", script=self.claude / "scripts/memory.py")
+
+    def test_preserve_other_folders_and_existing_installations(self):
+        unrelated = self.directory / "other data"
+        unrelated.mkdir()
+        (unrelated / "notes.md").write_text("preserve")
+        link = self.directory / "link"
+        link.symlink_to(self.root)
+        args = ("--mode", "manual", "--apply")
+        for path in (unrelated, link, self.state, self.codex / "data"):
+            self.cli(*args, "--root", path, script="setup.py", code=1)
+        self.claude.mkdir(parents=True)
+        (self.claude / "SKILL.md").write_text("local edits")
+        before = snapshot(self.directory)
+        self.cli(*args, "--clients", "both", script="setup.py", code=1)
+        self.assertEqual(before, snapshot(self.directory))
+        self.assertFalse(self.default.exists())
+        self.assertFalse(self.codex.exists())
+
+    def test_hourly_enrolls_without_sending_or_resetting_offsets(self):
+        sessions = self.directory / "sessions"
+        sessions.mkdir()
+        log = sessions / "rollout-sample.jsonl"
+        log.write_text("existing data\n")
+        stub = self.directory / "fake processor"
+        stub.write_text('#!/bin/sh\ntouch "$HOME/called"\n')
+        stub.chmod(0o700)
+        args = ("--mode", "hourly", "--machine", "laptop", "--profile", "sample", "--scope", "work",
+                "--project", "search", "--source", "codex", "--directory", sessions,
+                "--workspace", self.directory)
+        self.cli(*args, "--apply", script="setup.py", code=1)
+        self.assertFalse(self.default.exists())
+        preview = self.cli(*args, "--program", stub, script="setup.py")
+        self.assertIn("Dry run:", preview)
+        self.assertIn("--limit 1 --program", preview)
+        self.assertFalse(self.state.exists())
+        self.cli(*args, "--program", stub, "--apply", script="setup.py")
+        profile = self.state / "sample.json"
+        saved = mem.read(profile)
+        self.assertEqual(next(iter(json.loads(saved)["cursors"].values()))["end"], log.stat().st_size)
+        log.write_text("existing data\nadditional data\n")
+        self.cli(*args, "--program", stub, "--apply", script="setup.py")
+        self.assertEqual(saved, mem.read(profile))
+        self.assertIn("external schedule", self.cli("--show", script="setup.py"))
+        conflicting = tuple("other" if arg == "search" else arg for arg in args)
+        self.cli(*conflicting, "--program", stub, "--apply", script="setup.py", code=1)
+        self.assertEqual(saved, mem.read(profile))
+        self.assertFalse((self.directory / "called").exists())
+        self.assertIn("Last run: never", self.cli("status", "sample", script="collect.py"))
+
+
 def message(text, role="user"):
     return {"type": "event_msg", "payload": {"type": role + "_message", "message": text}}
 
@@ -242,7 +410,7 @@ class TestCollection(LocalMemory):
                 handle.write(json.dumps(row) + "\n")
 
     def selection(self, cursor=None):
-        return collect.session(self.log, self.config, cursor or {}, self.log.stat().st_size)
+        return collect.session(self.log, self.config, cursor or {}, self.log.stat().st_size)[0]
 
     def enroll(self):
         self.cli("enroll", "sample", "work", "search", "desktop", "codex",
@@ -255,6 +423,117 @@ class TestCollection(LocalMemory):
     def idle(self):
         when = time.time() - 1500
         os.utime(self.log, (when, when))
+
+    def processor(self, summary="Local checks passed"):
+        stub = self.directory / "processor"
+        stub.write_text('#!/bin/sh\ncat >/dev/null\necho used >> "$HOME/calls"\ncat "$HOME/response"\n')
+        stub.chmod(0o700)
+        (self.directory / "response").write_text(json.dumps(dict(summary=summary, waiting="", next="", lesson="")))
+        return "tick", "sample", "--program", str(stub)
+
+    def test_summary_accepts_technical_text_and_filters_contacts(self):
+        technical = "2026-04-04 10:30 react@18.3.1 git@github.com:acme/search.git"
+        self.assertEqual(collect.clean(technical), technical)
+        self.assertEqual(collect.clean("00 11 22 33 44 user@example.invalid"), "[number] [redacted]")
+        self.assertEqual(collect.clean("00\u202f11\u202f22\u202f33\u202f44"), "[number]")
+        self.enroll()
+        self.rows(self.meta, message("First"), message("Second"))
+        self.idle()
+        self.cli(*self.processor(technical), script="collect.py")
+        self.assertIn(technical, self.cli("resume", "work", "search"))
+
+    def test_processor_cost_is_bounded_and_retry_is_explicit(self):
+        self.enroll()
+        self.rows(self.meta, message("First"), message("Second"))
+        self.idle()
+        cmd = self.processor("sensitive@example.invalid")
+        for expected in ("Retry next run", "Paused.", "paused=1"):
+            result = self.cli(*cmd, script="collect.py", code=1)
+            self.assertIn(expected, result)
+            self.assertNotIn("sensitive@example.invalid", result)
+        self.assertIn("Paused: 1", self.cli("status", "sample", script="collect.py", code=1))
+        self.rows(message("same input", role="system"))
+        self.idle()
+        self.assertIn("paused=1", self.cli(*cmd, script="collect.py", code=1))
+        self.cli("retry", "sample", script="collect.py")
+        self.assertEqual((self.directory / "calls").read_text().count("used"), 2)
+        self.cli(*self.processor(), script="collect.py")
+        self.assertEqual((self.directory / "calls").read_text().count("used"), 3)
+        self.cli("status", "sample", script="collect.py")
+
+    def test_new_dialogue_can_recover_a_paused_session(self):
+        self.enroll()
+        self.rows(self.meta, message("First"), message("Second"))
+        self.idle()
+        for _ in range(2):
+            self.cli(*self.processor("00 11 22 33 44"), script="collect.py", code=1)
+        self.rows(message("New information"))
+        self.idle()
+        self.cli(*self.processor(), script="collect.py")
+        self.assertIn("Local checks passed", self.cli("resume", "work", "search"))
+        self.cli("status", "sample", script="collect.py")
+
+    def test_moved_folder_stops_dispatch_until_relocated(self):
+        self.enroll()
+        self.rows(self.meta, message("First"), message("Second"))
+        self.idle()
+        dest = self.directory / "moved memory"
+        shutil.copytree(self.root, dest)
+        before = snapshot(self.root)
+        cursors = json.loads(mem.read(self.state))["cursors"]
+        self.env["CUSTOM_MEMORY_DIR"] = str(dest)
+        command = self.processor()
+        for operation in (command, ("status", "sample")):
+            self.assertIn("relocate", self.cli(*operation, script="collect.py", code=1))
+        self.cli("relocate", "sample", "--root", self.root, script="collect.py", code=1)
+        self.assertFalse((self.directory / "calls").exists())
+        self.cli("relocate", "sample", "--root", dest, script="collect.py")
+        self.assertEqual(cursors, json.loads(mem.read(self.state))["cursors"])
+        self.cli(*command, script="collect.py")
+        self.assertIn("Local checks passed", self.cli("resume", "work", "search"))
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_changed_setup_also_blocks_old_profile(self):
+        self.enroll()
+        del self.env["CUSTOM_MEMORY_DIR"]
+        self.cli("--mode", "manual", "--root", self.directory / "other", "--apply", script="setup.py")
+        self.assertIn("relocate", self.cli("tick", "sample", script="collect.py", code=1))
+
+    def test_skipped_counts_are_visible_without_disclosing_paths(self):
+        self.enroll()
+        changed = {"type": "turn_context", "payload": {"cwd": str(self.directory / "src")}}
+        self.rows(self.meta, message("First"), changed, message("Second"))
+        self.idle()
+        self.log = self.folder / "rollout-short.jsonl"
+        self.rows(self.meta, message("Short"))
+        self.idle()
+        self.log = self.folder / "rollout-partial.jsonl"
+        self.log.write_text("{")
+        self.idle()
+        dry = self.cli("tick", "sample", script="collect.py")
+        first = self.cli(*self.processor(), script="collect.py")
+        repeat = self.cli(*self.processor(), script="collect.py")
+        status = self.cli("status", "sample", script="collect.py")
+        for report in (dry, first, repeat, status):
+            for reason in ("too-short=1", "workspace-mismatch=1", "writing=1"):
+                self.assertIn(reason, report)
+            self.assertNotIn("rollout-", report)
+        self.assertFalse((self.directory / "calls").exists())
+
+    def test_deleted_failure_clears_after_one_live_notice(self):
+        self.enroll()
+        self.log.write_text("invalid\n")
+        self.idle()
+        cmd = self.processor()
+        self.cli(*cmd, script="collect.py", code=1)
+        self.log.unlink()
+        before = mem.read(self.state)
+        self.cli("tick", "sample", script="collect.py", code=1)
+        self.assertEqual(before, mem.read(self.state))
+        self.assertIn("source-missing=1", self.cli(*cmd, script="collect.py"))
+        self.cli("status", "sample", script="collect.py")
+        self.assertNotIn("source-missing", self.cli(*cmd, script="collect.py"))
+        self.assertFalse((self.directory / "calls").exists())
 
     def test_codex_filters_and_role_fallback(self):
         self.rows(self.meta, message("# AGENTS.md instructions"), message("First"),

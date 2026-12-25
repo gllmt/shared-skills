@@ -8,6 +8,10 @@ save changes a project card or reusable topic.
 
 ## Choose the input
 
+The [setup assistant](setup.md) can create one profile in `hourly` mode.
+Skip `enroll` for a profile it already created. Follow the steps below for
+additional sources or to configure collection directly.
+
 Use a distinct profile name per project, client and machine. These examples
 run from the installed skill folder after `memory.py init`. Replace the
 example paths and names with your own. Keep the state directory local,
@@ -78,8 +82,10 @@ for no durable information. No Markdown fences.
 The processor cannot choose the output path through its response. Each
 draft is labeled unverified and appended once to the session file's local
 modification date, in `journal/YYYY-MM-DD-machine.md`. A conversation that
-spans midnight can contribute to one date. Use `resume` to see recent drafts
-and `daily work --date YYYY-MM-DD` to inspect work journals for a day. Verify
+spans midnight can contribute to one date. `resume work search` shows up to
+five drafts for the project from the card date onward, including multiple
+drafts from one machine. Use `--all-drafts` for the rest or
+`daily work --date YYYY-MM-DD` to inspect work journals for a day. Verify
 the source before using a draft as evidence. Run consolidation on one machine.
 
 ## Run and monitor
@@ -94,11 +100,24 @@ python3 -IBS scripts/collect.py tick search-codex --limit 1 --program /absolute/
 python3 -IBS scripts/collect.py status search-codex
 ```
 
-The collector never edits a scheduler. On failure it leaves the failed
-session pending for the next invocation and returns a nonzero exit code.
-`status` flags a failed run, escalates the message after two hours and warns
-after 24 hours without a run. It does not send notifications. Fresh sessions
-get priority over retries. An error clears when all pending failures recover.
-To stop collection, disable the external schedule.
-Move or rename the corresponding local profile file if you want to retire it.
-Re-enroll on a new machine. Do not sync the local state using Git.
+`tick` counts skipped files by reason. `workspace-mismatch` includes sessions
+that switched into a subdirectory. `active` and `writing` indicate a recent or
+incomplete file. `too-short` means the threshold has not been reached.
+`status` shows counts from the last live run. Counts cover only the files
+inspected before the run limit. A dry run never changes state.
+
+Fresh sessions get priority over retries. After two failed processor attempts
+for the same input, that session pauses. A different input can be processed
+again. Inspect the error and fix the processor before using
+`python3 -IBS scripts/collect.py retry search-codex`. This resets paused
+attempts for that profile without sending anything. The next live run can
+incur costs. A missing failed source is reported once on a live scan and
+cleared from pending failures. Its content cannot be recovered by the collector.
+
+Pending failures produce a nonzero exit code. `status` warns after two hours
+of failures or 24 hours without a run. It sends no notifications. A folder
+mismatch stops the run before dispatch. Follow [the move procedure](workflows.md#move-or-sync)
+to update a profile. Re-enroll on a new machine. Never sync local state in Git.
+
+To stop collection, disable the external schedule. Move or rename the local
+profile file if you want to retire it. The collector never edits a scheduler.

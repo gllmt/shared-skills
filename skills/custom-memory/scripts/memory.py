@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -16,11 +17,16 @@ FORMAT = "custom-memory-v1\n"
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 DAY = r"\d{4}-\d{2}-\d{2}"
 LIMIT = 15000
+DEFAULT_ROOT = "~/.custom-memory"
+DRAFT_LIMIT = 5
 SENSITIVE = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[\w-]{16,}"
     r"|AKIA[A-Z0-9]{16}|\bBearer\s+[a-z0-9._~-]{12,}"
     r"|(?:password|passwd|secret|access[_-]?token|api[_-]?key)\b[\"']?\s*[:=]\s*\S+"
-    r"|https?://[^/\s:@]+:[^/\s@]+@|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+",
+    r"|https?://[^/\s:@]+:[^/\s@]+@"
+    # Version pins and Git SSH remote URLs are common in project handoffs.
+    r"|(?<![\w.+-])(?!git@[\w.-]+:[\w.-]+/)[\w.+-]+@[\w-]+(?:\.[\w-]+)*"
+    r"\.(?:[^\W\d_]{2,}|xn--[\w-]+)(?![\w-])",
     re.I,
 )
 
@@ -39,8 +45,31 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def root_path(value):
-    raw = value if value is not None else os.getenv("CUSTOM_MEMORY_DIR", "~/.custom-memory")
+def state_directory():
+    default = Path.home() / ".local/state/custom-memory"
+    path = Path(os.environ.get("CUSTOM_MEMORY_STATE", str(default))).expanduser()
+    require(path.is_absolute() and not path.is_symlink(), "Use a private state directory.")
+    return path.resolve()
+
+
+def settings():
+    path = regular(state_directory() / "settings")
+    if not path.exists():
+        return {}
+    data = json.loads(read(path))
+    require(isinstance(data, dict) and isinstance(data.get("root"), str)
+            and data.get("mode") in ("manual", "journal", "hourly"),
+            "Invalid local preferences. Review the settings file.")
+    if data["mode"] != "manual":
+        require(isinstance(data.get("machine"), str), "Missing journal machine name.")
+        slug(data["machine"])
+    return data
+
+
+def root_path(value=None):
+    raw = value if value is not None else os.getenv("CUSTOM_MEMORY_DIR")
+    if raw is None:
+        raw = settings().get("root", DEFAULT_ROOT)
     require(raw and Path(raw).expanduser().is_absolute(), "Use an absolute memory path.")
     path = Path(raw).expanduser()
     require(not path.is_symlink(), "Refusing a linked memory root.")
@@ -122,11 +151,21 @@ def target(base, name):
     return regular(base / name)
 
 
-def files(base, folder):
+def files(base, folder, issues=None):
     for path in sorted((base / folder).glob("*.md")):
         if folder == "memory" and path.name == "INDEX.md":
             continue
-        yield target(base, folder + "/" + path.name)
+        name = folder + "/" + path.name
+        try:
+            path = target(base, name)
+        except ValueError as exc:
+            message = f"Skipped {name!r} ({exc})"
+            if issues is None:
+                print(message, file=sys.stderr)
+            else:
+                issues.append(message)
+            continue
+        yield path
 
 
 def field(text, label):
@@ -147,9 +186,9 @@ def title(text, fallback):
     return first[2:].strip() if first.startswith("# ") else fallback
 
 
-def index_text(base, change=None):
+def index_text(base, change=None, issues=None):
     lines = ["# Memory index", "", "Generated from topic summaries. Edit the topic files.", ""]
-    paths = set(files(base, "memory"))
+    paths = set(files(base, "memory", issues))
     if change:
         paths.add(change[0])
     for path in sorted(paths):
@@ -160,9 +199,16 @@ def index_text(base, change=None):
     return "\n".join(lines).rstrip() + "\n"
 
 
+def check_sensitive(text):
+    match = SENSITIVE.search(text)
+    if match:
+        line = text.count("\n", 0, match.start()) + 1
+        raise ValueError(f"Possible secret or contact detail on line {line}. Review locally.")
+
+
 def prepare_index(base, change=None):
     content = index_text(base, change)
-    require(not SENSITIVE.search(content), "Review potentially sensitive topic metadata.")
+    check_sensitive(content)
     path = regular(base / "memory/INDEX.md")
     if not path.exists() or read(path) != content:
         return path, content
@@ -177,7 +223,7 @@ def apply_change(change):
 
 def validate(folder, text):
     require(text.startswith("# ") and title(text, "") and "\x00" not in text, "Start with # Title.")
-    require(not SENSITIVE.search(text), "Remove possible secrets or contact details before saving.")
+    check_sensitive(text)
     require(field(text, "Source"), "Include Source: in the header.")
     require(re.fullmatch(DAY, field(text, "Updated")), "Include Updated: YYYY-MM-DD in the header.")
     dt.date.fromisoformat(field(text, "Updated"))
@@ -189,8 +235,11 @@ def validate(folder, text):
 
 
 def check(base):
-    for name in ("memory", "projects"):
-        for path in files(base, name):
+    issues = []
+    for name in FOLDERS:
+        for path in files(base, name, issues):
+            if name not in ("memory", "projects"):
+                continue
             text = read(path)
             key = path.relative_to(base)
             try:
@@ -203,8 +252,9 @@ def check(base):
                 yield f"{key} over {LIMIT} characters"
             if len(re.findall(r"^[-*+] ", section(text, "Current"), re.M)) > 15:
                 yield f"{key} over 15 current items"
+    yield from issues
     index = regular(base / "memory/INDEX.md")
-    if not index.is_file() or read(index) != index_text(base):
+    if not index.is_file() or read(index) != index_text(base, issues=[]):
         yield "memory/INDEX.md is stale. Run index for this scope."
 
 
@@ -218,7 +268,7 @@ def prepare_entry(base, day, machine, project, summary, source, entry_id):
         return
     require(text.startswith(prefix), "Existing hand-written journal. Choose another machine name.")
     entry = f"\n{marker}\n\nSource: {source}\n\n{summary.strip()}\n"
-    require(not SENSITIVE.search(entry), "Review potentially sensitive journal entry.")
+    check_sensitive(entry)
     return path, text.rstrip() + "\n" + entry
 
 
@@ -238,9 +288,10 @@ def save(base, name, content, expected="new", machine=None):
         require(old is None, "Sources are append-only. Save a separate correction.")
     other = prepare_index(base, (path, text)) if folder == "memory" else None
     if machine:
+        day = field(text, "Updated")
         body = (field(text, "Summary") + "\n\nWaiting for: " + section(text, "Waiting for")
                 + "\nNext: " + section(text, "Next"))
-        other = prepare_entry(base, field(text, "Updated"), machine, path.stem, body,
+        other = prepare_entry(base, day, machine, path.stem, body,
                               field(text, "Source"), digest(text.encode())[:16])
     if text != old:
         apply_change((path, text))
@@ -254,7 +305,7 @@ def display(path):
     print(text, end="")
 
 
-def resume(base, project):
+def resume(base, project, all_drafts=False):
     index = regular(base / "memory/INDEX.md")
     generated = index_text(base)
     if not index.exists() or read(index) != generated:
@@ -266,19 +317,22 @@ def resume(base, project):
             display(path)
         else:
             print(f"No saved project card for {project}.")
-        latest = {}
+        shown = omitted = 0
         since = field(read(path), "Updated") if path.exists() else ""
         for log in reversed(list(files(base, "journal"))):
             if log.name[:10] < since:
                 break
-            if log.stem[11:] in latest:
-                continue
             parts = re.split(r"^## ([^\n]+)$", read(log), flags=re.M)
-            for label, body in zip(parts[1::2], parts[2::2]):
-                if label.startswith(project + " [draft-"):
-                    latest[log.stem[11:]] = (log.name, body.strip())
-        for filename, body in latest.values():
-            print(f"\nLatest unverified draft in journal/{filename}\n{body}")
+            for label, body in reversed(list(zip(parts[1::2], parts[2::2]))):
+                if not label.startswith(project + " [draft-"):
+                    continue
+                if shown >= DRAFT_LIMIT and not all_drafts:
+                    omitted += 1
+                    continue
+                print(f"\nRecent unverified draft in journal/{log.name}\n{body.strip()}")
+                shown += 1
+        if omitted:
+            print(f"{omitted} more drafts omitted. Use --all-drafts to read them.")
 
 
 def daily(base, day, days=1):
@@ -301,7 +355,7 @@ def daily(base, day, days=1):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", help="absolute data directory (default CUSTOM_MEMORY_DIR or ~/.custom-memory)")
+    parser.add_argument("--root", help="absolute data directory, overriding the environment and local setup")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("init", help="initialize an empty directory")
     for action in ("resume", "read", "save", "check", "index", "daily"):
@@ -311,29 +365,47 @@ def main():
             cmd.add_argument("path", help="folder/slug.md, relative to the selected scope")
         if action == "resume":
             cmd.add_argument("project", nargs="?")
+            cmd.add_argument("--all-drafts", action="store_true", help="show all recent project drafts")
         if action == "daily":
             cmd.add_argument("--date", type=dt.date.fromisoformat, default=dt.date.today())
             cmd.add_argument("--days", type=int, default=1, choices=range(1, 8),
                              help="include up to seven days ending on the given date")
         if action == "save":
             cmd.add_argument("--expect", default="new", help="version printed by read, default create only")
-            cmd.add_argument("--journal", metavar="MACHINE", help="also log a dated project handoff")
+            journal = cmd.add_mutually_exclusive_group()
+            journal.add_argument("--journal", metavar="MACHINE", help="also log a dated project handoff")
+            journal.add_argument("--no-journal", action="store_true", help="skip the configured journal")
     args = parser.parse_args()
     root = root_path(args.root)
     if args.action == "init":
         init(root)
         print("Created empty memory at", root)
         return
+    require(root.is_dir(), "Memory folder missing. Run guided setup or init first.")
     with locked(root, args.action in ("save", "index")):
         base = open_scope(root, args.scope)
         if args.action == "read":
             display(target(base, args.path))
         elif args.action == "resume":
-            resume(base, args.project)
+            resume(base, args.project, args.all_drafts)
         elif args.action == "daily":
             daily(base, args.date, args.days)
         elif args.action == "save":
-            print("Saved version", save(base, args.path, sys.stdin.read(), args.expect, args.journal))
+            machine = args.journal
+            if args.path.startswith("projects/") and not machine and not args.no_journal:
+                prefs = settings()
+                if prefs.get("root") == str(root) and prefs["mode"] != "manual":
+                    machine = prefs["machine"]
+            content = sys.stdin.read()
+            version = save(base, args.path, content, args.expect, machine)
+            if machine:
+                day = field(content.strip(), "Updated")
+                today = dt.date.today().isoformat()
+                if day != today:
+                    print(f"Warning: journaling under Updated {day}. Local date is {today}.",
+                          file=sys.stderr)
+                print(f"Journal: {base}/journal/{day}-{machine}.md")
+            print("Saved version", version)
         elif args.action == "index":
             apply_change(prepare_index(base))
         elif args.action == "check":
